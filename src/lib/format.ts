@@ -1,0 +1,117 @@
+import type { EpochMs, Measure, SetLog } from '../db/types';
+
+const TIME_ZONE = 'Asia/Jerusalem';
+
+const dayFormat = new Intl.DateTimeFormat('en-GB', {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  timeZone: TIME_ZONE,
+});
+const timeFormat = new Intl.DateTimeFormat('en-GB', { timeStyle: 'short', timeZone: TIME_ZONE });
+
+/** "Sun 29 Nov" */
+export function formatDay(ms: EpochMs): string {
+  return dayFormat.format(new Date(ms));
+}
+
+/** "18:05" */
+export function formatTime(ms: EpochMs): string {
+  return timeFormat.format(new Date(ms));
+}
+
+/** Up to two decimals, no trailing zeros: 62.5, 60, 1.25 */
+export function formatNumber(n: number): string {
+  return String(Math.round(n * 100) / 100);
+}
+
+/** 45 → "45s", 90 → "1:30", 180 → "3:00" */
+export function formatDuration(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  if (s < 60) return `${s}s`;
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** A countdown: always m:ss. */
+export function formatClock(sec: number): string {
+  const s = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Accepts "90", "90s", "1:30", "2m", "2 min". undefined = empty, NaN = invalid. */
+export function parseDuration(text: string): number | undefined {
+  const t = text.trim().toLowerCase();
+  if (t === '') return undefined;
+  const clock = /^(\d+):([0-5]?\d)$/.exec(t);
+  if (clock) return Number(clock[1]) * 60 + Number(clock[2]);
+  const minutes = /^(\d+(?:\.\d+)?)\s*m(?:in)?$/.exec(t);
+  if (minutes) return Math.round(Number(minutes[1]) * 60);
+  const seconds = /^(\d+)\s*s?$/.exec(t);
+  if (seconds) return Number(seconds[1]);
+  return Number.NaN;
+}
+
+/** Parses a typed number; accepts a comma as the decimal point. undefined = empty. */
+export function parseNumber(text: string): number | undefined {
+  const t = text.trim().replace(',', '.');
+  if (t === '' || t === '-' || t === '.') return undefined;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/**
+ * A set's weight. For bodyweight exercises it's the added load:
+ * null → "BW", 10 → "BW+10", -20 → "BW−20".
+ */
+export function formatWeight(weightKg: number | null, bodyweight: boolean): string {
+  if (weightKg === null) return 'BW';
+  if (bodyweight) {
+    if (weightKg === 0) return 'BW';
+    return weightKg > 0 ? `BW+${formatNumber(weightKg)}` : `BW−${formatNumber(-weightKg)}`;
+  }
+  return `${formatNumber(weightKg)} kg`;
+}
+
+export interface TargetLike {
+  targetSets?: number;
+  repMin?: number;
+  repMax?: number;
+  targetSeconds?: number;
+}
+
+/** "3 × 5–8", "3 × 8", "3 × 45s", "3 sets" */
+export function formatTarget(t: TargetLike, measure: Measure): string {
+  const sets = t.targetSets;
+  let amount = '';
+  if (measure === 'seconds') {
+    if (t.targetSeconds) amount = formatDuration(t.targetSeconds);
+  } else if (t.repMin !== undefined && t.repMax !== undefined && t.repMax !== t.repMin) {
+    amount = `${t.repMin}–${t.repMax}`;
+  } else if (t.repMin !== undefined || t.repMax !== undefined) {
+    amount = String(t.repMin ?? t.repMax);
+  }
+  if (sets && amount) return `${sets} × ${amount}`;
+  if (sets) return `${sets} ${sets === 1 ? 'set' : 'sets'}`;
+  return amount;
+}
+
+function amountOf(set: Pick<SetLog, 'reps' | 'seconds'>, measure: Measure): string {
+  if (measure === 'seconds') return set.seconds === undefined ? '–' : formatDuration(set.seconds);
+  return set.reps === undefined ? '–' : String(set.reps);
+}
+
+/**
+ * Logged sets the way the notes had them:
+ * "60 kg — 8, 8, 5" when the weight is the same, else "60 × 8, 62.5 × 6".
+ */
+export function summarizeSets(sets: SetLog[], measure: Measure, bodyweight: boolean): string {
+  if (sets.length === 0) return '';
+  const weights = sets.map((s) => formatWeight(s.weightKg, bodyweight));
+  const amounts = sets.map((s) => amountOf(s, measure));
+  if (weights.every((w) => w === weights[0])) {
+    // Plain bodyweight timed holds (planks) don't need "BW —".
+    if (weights[0] === 'BW' && measure === 'seconds') return amounts.join(', ');
+    return `${weights[0]} — ${amounts.join(', ')}`;
+  }
+  return sets.map((_, i) => `${weights[i]} × ${amounts[i]}`).join(', ');
+}

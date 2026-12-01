@@ -40,6 +40,12 @@ export interface Exercise {
   measure: Measure;
   /** Targets apply to each side, and set logs record the side. */
   perSide: boolean;
+  /**
+   * Bodyweight exercise (pull-up, dip, most abs): set weights are the added
+   * load, e.g. +10 belt = 10, assisted by 20 = -20, plain bodyweight = null.
+   * Added in Phase 2, not indexed; missing on older rows = false.
+   */
+  bodyweight?: boolean;
   archived: boolean;
 }
 
@@ -57,6 +63,11 @@ export interface WorkoutExercise {
   /** Persistent exercise note: carries over to later sessions until edited. */
   note: string;
   archived: boolean;
+  /**
+   * The slot this one was cloned from by "Start new program", so prefill can
+   * follow a slot's history across programs. Added in Phase 2, not indexed.
+   */
+  clonedFromId?: Id;
 }
 
 export interface Session {
@@ -101,6 +112,15 @@ export interface SetLog {
   seconds?: number;
   /** null = not a per-side exercise. */
   side: Side | null;
+  /**
+   * When the set was ticked done. Only matters while a session is in progress:
+   * unticked sets are deleted when it finishes, so every set of a finished
+   * session counts as done (rows from before Phase 2 have no doneAt).
+   * While unticked, empty inputs are stored as undefined (null for weight) and
+   * the previous session's values are only shown as placeholders.
+   * Added in Phase 2, not indexed.
+   */
+  doneAt?: EpochMs;
 }
 
 export interface BodyWeight {
