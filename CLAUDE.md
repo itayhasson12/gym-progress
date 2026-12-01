@@ -7,6 +7,10 @@ Personal, single-user workout tracker for iPhone. Built as an installable PWA
 - React + TypeScript + Vite, `vite-plugin-pwa`
 - IndexedDB via Dexie (all app data, including photos as Blobs)
 - No server, no auth, no analytics. Static build deployed to GitHub Pages.
+- One exception, approved for rest-timer notifications only: `push-server/`, a
+  Cloudflare Worker on the **free plan** (no paid features, ever). It receives only a
+  push subscription, a rest end time and the notification text, and deletes them once
+  sent or cancelled. Never send workout data or anything else to it.
 
 ## Rules
 - Mobile-first, iPhone Safari is the only target. Bottom tab bar, large touch targets.

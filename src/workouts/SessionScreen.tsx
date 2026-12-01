@@ -5,6 +5,7 @@ import { act, NumberField, navigate, Sheet } from '../components/ui';
 import { db } from '../db/db';
 import type { Id, SetLog, WorkoutKind } from '../db/types';
 import { formatDay, formatDuration, formatNumber, formatTarget, formatTime, summarizeSets } from '../lib/format';
+import { setPendingRest } from '../lib/restAlerts';
 import { useLive } from '../lib/useLive';
 import {
   addSet,
@@ -125,17 +126,34 @@ function OpenSession({ kind, view }: { kind: WorkoutKind; view: SessionView }) {
 
   // The rest countdown follows the most recently ticked set. It's derived from
   // the stored tick time, so it survives leaving the screen or a relaunch.
-  let rest: { key: string; endsAt: number; durationMs: number; label: string } | null = null;
+  let rest: { key: string; endsAt: number; durationMs: number; label: string; exercise: string } | null = null;
   for (const ex of view.exercises) {
     for (const set of ex.sets) {
       if (set.doneAt === undefined) continue;
       if (rest && set.doneAt <= rest.endsAt - rest.durationMs) continue;
       const durationMs = (ex.se.restSec ?? DEFAULT_REST_SEC) * 1000;
-      rest = { key: `${set.id}@${set.doneAt}`, endsAt: set.doneAt + durationMs, durationMs, label: `Rest · ${ex.se.exerciseName}` };
+      rest = {
+        key: `${set.id}@${set.doneAt}`,
+        endsAt: set.doneAt + durationMs,
+        durationMs,
+        label: `Rest · ${ex.se.exerciseName}`,
+        exercise: ex.se.exerciseName,
+      };
     }
   }
   const showRest = rest && rest.key !== dismissed && Date.now() < rest.endsAt + 5000;
   const restKey = rest?.key ?? null;
+
+  // A push notification at the end of the rest if the app is in the background
+  // by then (lib/restAlerts.ts). Not cleared when leaving this screen: the
+  // rest keeps going while you look at another tab.
+  const restEndsAt = showRest ? rest!.endsAt : null;
+  const restExercise = rest?.exercise;
+  useEffect(() => {
+    setPendingRest(
+      restEndsAt === null ? null : { endsAt: restEndsAt, label: `${restExercise ?? 'Rest'} · next set` },
+    );
+  }, [restEndsAt, restExercise]);
   const dismissRest = useCallback(() => {
     dismissedRestKey = restKey;
     setDismissed(restKey);
@@ -154,6 +172,7 @@ function OpenSession({ kind, view }: { kind: WorkoutKind; view: SessionView }) {
     }
     act(async () => {
       await finishSession(db, session.id);
+      setPendingRest(null);
       navigate(`#/${kind}`);
     });
   };
@@ -162,6 +181,7 @@ function OpenSession({ kind, view }: { kind: WorkoutKind; view: SessionView }) {
     if (!window.confirm('Discard this workout? Nothing from it will be saved.')) return;
     act(async () => {
       await discardSession(db, session.id);
+      setPendingRest(null);
       navigate(`#/${kind}`);
     });
   };

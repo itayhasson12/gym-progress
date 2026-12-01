@@ -1,7 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ChevronLeftIcon } from '../components/Icons';
 import { DB_NAME, db } from '../db/db';
+import {
+  disableRestAlerts,
+  enableRestAlerts,
+  getRestAlertStatus,
+  testRestAlert,
+  type RestAlertStatus,
+} from '../lib/restAlerts';
 import { getStorageStatus, type StorageStatus } from '../lib/storage';
+import { act } from '../components/ui';
 
 const buildTime = new Intl.DateTimeFormat('en-GB', {
   dateStyle: 'medium',
@@ -112,11 +120,95 @@ export function Settings() {
         </p>
       )}
 
+      <RestAlertsSection />
+
       <h2 className="section-title">About</h2>
       <ul className="list">
         <Row label="Build" value={buildTime} />
         <Row label="Database" value={`${DB_NAME}, schema v${db.verno}`} />
       </ul>
+    </>
+  );
+}
+
+const REST_ALERT_TEXT: Record<RestAlertStatus, string> = {
+  'not-configured': 'Not set up',
+  unsupported: 'Home Screen app only',
+  denied: 'Blocked',
+  off: 'Off',
+  on: 'On',
+};
+
+/** Turn "Rest over" notifications on or off, and send a test one. */
+function RestAlertsSection() {
+  const [status, setStatus] = useState<RestAlertStatus | null>(null);
+  const [testSent, setTestSent] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getRestAlertStatus().then((s) => !cancelled && setStatus(s));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const toggle = () =>
+    act(async () => {
+      if (status === 'on') {
+        await disableRestAlerts();
+        setStatus('off');
+      } else {
+        setStatus(await enableRestAlerts());
+      }
+    });
+
+  return (
+    <>
+      <h2 className="section-title">Rest alerts</h2>
+      <ul className="list">
+        <Row
+          label="Notify when rest is over"
+          value={
+            status === 'on' || status === 'off' ? (
+              <button type="button" className="button-plain row-button" onClick={toggle}>
+                {status === 'on' ? 'Turn off' : 'Turn on'}
+              </button>
+            ) : status ? (
+              REST_ALERT_TEXT[status]
+            ) : (
+              '…'
+            )
+          }
+        />
+        {status === 'on' && (
+          <Row
+            label="Test"
+            value={
+              testSent ? (
+                'Sent, leave the app'
+              ) : (
+                <button
+                  type="button"
+                  className="button-plain row-button"
+                  onClick={() => {
+                    testRestAlert(5);
+                    setTestSent(true);
+                  }}
+                >
+                  Notify in 5s
+                </button>
+              )
+            }
+          />
+        )}
+      </ul>
+      <p className="section-footer">
+        {status === 'denied'
+          ? 'Notifications are blocked. Allow them in iOS Settings → Notifications → Gym Progress.'
+          : status === 'unsupported'
+            ? 'Works in the Home Screen app (iOS 16.4 or later), not in a Safari tab.'
+            : 'Only while the app is in the background, e.g. when you switch to another app during a rest. Uses a small push server that gets only the rest end time, never your workouts.'}
+      </p>
     </>
   );
 }
