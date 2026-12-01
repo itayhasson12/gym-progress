@@ -14,7 +14,8 @@ import { formatDay } from '../lib/format';
 import { getStorageStatus, type StorageStatus } from '../lib/storage';
 import { useLive } from '../lib/useLive';
 import { daysBetween } from '../lib/week';
-import { act } from '../components/ui';
+import { act, NumberField } from '../components/ui';
+import { DEFAULT_SIDE_SWITCH_SEC, getSideSwitchSec, setMeta } from '../db/meta';
 
 const buildTime = new Intl.DateTimeFormat('en-GB', {
   dateStyle: 'medium',
@@ -128,6 +129,7 @@ export function Settings() {
       )}
 
       <RestAlertsSection />
+      <StretchesSection />
 
       <h2 className="section-title">About</h2>
       <ul className="list">
@@ -320,5 +322,34 @@ function Row({ label, value }: { label: string; value: ReactNode }) {
       <span>{label}</span>
       <span className="list-value">{value}</span>
     </li>
+  );
+}
+
+function StretchesSection() {
+  const sideSwitchSec = useLive(() => getSideSwitchSec(db), []);
+  return (
+    <>
+      <h2 className="section-title">Stretches</h2>
+      <ul className="list">
+        <li className="list-row">
+          <span>Pause between holds (seconds)</span>
+          <span className="list-value settings-number">
+            {sideSwitchSec !== undefined && (
+              <NumberField
+                label="Pause between holds in seconds"
+                value={sideSwitchSec}
+                placeholder={String(DEFAULT_SIDE_SWITCH_SEC)}
+                onCommit={(n) => {
+                  if (n !== undefined && n >= 0 && n <= 120) act(setMeta(db, 'sideSwitchSec', Math.round(n)));
+                }}
+              />
+            )}
+          </span>
+        </li>
+      </ul>
+      <p className="section-footer">
+        Guided mode waits this long before each hold, to switch sides or get into the next stretch.
+      </p>
+    </>
   );
 }

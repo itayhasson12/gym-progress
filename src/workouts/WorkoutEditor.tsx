@@ -22,7 +22,7 @@ import {
   updateSlot,
   type SlotTarget,
 } from './repo';
-import { defaultTarget, ExercisePicker, SlotEditor } from './sheets';
+import { defaultTarget, ExercisePicker, SlotEditor, type ExerciseChanges } from './sheets';
 import { KIND_TITLES } from './WorkoutsScreen';
 
 type EditorSheet =
@@ -87,11 +87,15 @@ export function WorkoutEditor({ kind, workoutId }: { kind: WorkoutKind; workoutI
   const saveSlot = (
     target: SlotTarget,
     exercise: Exercise,
-    changes: { name: string; bodyweight: boolean },
+    changes: ExerciseChanges,
     slotId?: Id,
   ) =>
     act(async () => {
-      if (changes.name !== exercise.name || changes.bodyweight !== (exercise.bodyweight ?? false)) {
+      if (
+        changes.name !== exercise.name ||
+        changes.bodyweight !== (exercise.bodyweight ?? false) ||
+        changes.perSide !== exercise.perSide
+      ) {
         await updateExercise(db, exercise.id, changes);
       }
       if (slotId) await updateSlot(db, slotId, target);
@@ -138,8 +142,8 @@ export function WorkoutEditor({ kind, workoutId }: { kind: WorkoutKind; workoutI
                 {exercise?.name ?? '?'}
               </span>
               <span className="slot-target">
-                {formatTarget(slot, exercise?.measure ?? 'reps')} · rest{' '}
-                {formatDuration(slot.restSec ?? DEFAULT_REST_SEC)}
+                {formatTarget(slot, exercise?.measure ?? 'reps', exercise?.perSide)}
+                {kind !== 'stretches' && ` · rest ${formatDuration(slot.restSec ?? DEFAULT_REST_SEC)}`}
               </span>
               {slot.note && (
                 <span className="slot-note" dir="auto">
@@ -223,6 +227,7 @@ export function WorkoutEditor({ kind, workoutId }: { kind: WorkoutKind; workoutI
       )}
       {sheet?.type === 'new-slot' && (
         <SlotEditor
+          kind={kind}
           exercise={sheet.exercise}
           initial={defaultTarget(kind, sheet.exercise.measure)}
           isNew
@@ -236,6 +241,7 @@ export function WorkoutEditor({ kind, workoutId }: { kind: WorkoutKind; workoutI
       )}
       {sheet?.type === 'edit-slot' && (
         <SlotEditor
+          kind={kind}
           exercise={sheet.exercise}
           initial={sheet.slot}
           isNew={false}

@@ -28,6 +28,7 @@ import {
   startSession,
   type WorkoutView,
 } from './repo';
+import { addStarterRoutine, STARTER_CHECK, STARTER_STRETCHES } from './stretches';
 
 export const KIND_TITLES: Record<WorkoutKind, string> = {
   weights: 'Weights',
@@ -35,7 +36,7 @@ export const KIND_TITLES: Record<WorkoutKind, string> = {
   stretches: 'Stretches',
 };
 
-/** The Weights / Abs tab: the active program's workouts. */
+/** The Weights / Abs / Stretches tab: the active program's workouts. */
 export function WorkoutsScreen({ kind }: { kind: WorkoutKind }) {
   useEffect(() => act(closeStaleSessions(db)), []);
   const program = useLive(() => getActiveProgram(db, kind), [kind]);
@@ -55,13 +56,34 @@ function CreateProgram({ kind }: { kind: WorkoutKind }) {
         </a>
       </header>
       <h1 className="screen-title">{KIND_TITLES[kind]}</h1>
-      <div className="empty-state">
-        <p>No program yet.</p>
-        <p className="empty-state-note">A program groups your {kind === 'abs' ? 'abs ' : ''}workouts.</p>
-        <button type="button" className="button-primary empty-state-button" onClick={() => setSheet(true)}>
-          Create program
-        </button>
-      </div>
+      {kind === 'stretches' ? (
+        <div className="empty-state">
+          <p>No stretches yet.</p>
+          <p className="empty-state-note">
+            The starter routine is a post-lift program: {STARTER_STRETCHES.length} stretches, 2 × 50s each (per side
+            where it applies), about 17 minutes, plus a monthly flexibility check of {STARTER_CHECK.length}{' '}
+            measurements. Everything in it can be edited.
+          </p>
+          <button
+            type="button"
+            className="button-primary empty-state-button"
+            onClick={() => act(addStarterRoutine(db))}
+          >
+            Add starter routine
+          </button>
+          <button type="button" className="button-plain empty-state-button" onClick={() => setSheet(true)}>
+            Create an empty program
+          </button>
+        </div>
+      ) : (
+        <div className="empty-state">
+          <p>No program yet.</p>
+          <p className="empty-state-note">A program groups your {kind === 'abs' ? 'abs ' : ''}workouts.</p>
+          <button type="button" className="button-primary empty-state-button" onClick={() => setSheet(true)}>
+            Create program
+          </button>
+        </div>
+      )}
       {sheet && (
         <NameSheet
           title="New program"
@@ -99,10 +121,12 @@ function ProgramView({ kind, program }: { kind: WorkoutKind; program: Program })
   if (workouts === undefined || open === undefined) return null;
   const openWorkout = open ? workouts.find((w) => w.workout.id === open.workoutId) : undefined;
 
-  const start = (workoutId: Id) =>
+  const start = (view: WorkoutView) =>
     act(async () => {
-      const session = await startSession(db, workoutId);
-      navigate(`#/${kind}/session/${session.id}`);
+      const session = await startSession(db, view.workout.id);
+      // Stretches with timed holds start in guided mode.
+      const guided = kind === 'stretches' && view.slots.some((s) => s.exercise?.measure === 'seconds');
+      navigate(guided ? `#/stretches/guided/${session.id}` : `#/${kind}/session/${session.id}`);
     });
 
   return (
@@ -162,7 +186,7 @@ function ProgramView({ kind, program }: { kind: WorkoutKind; program: Program })
               expanded={expanded === view.workout.id}
               onToggle={() => setExpanded(expanded === view.workout.id ? null : view.workout.id)}
               open={open}
-              onStart={() => start(view.workout.id)}
+              onStart={() => start(view)}
             />
           ))}
         </div>
@@ -276,7 +300,8 @@ export function WorkoutCard(props: {
                       {exercise?.name ?? '?'}
                     </span>
                     <span className="slot-target">
-                      {formatTarget(slot, measure)} · {formatDuration(slot.restSec ?? DEFAULT_REST_SEC)}
+                      {formatTarget(slot, measure, exercise?.perSide)}
+                      {kind !== 'stretches' && ` · ${formatDuration(slot.restSec ?? DEFAULT_REST_SEC)}`}
                     </span>
                   </div>
                   {previous && (

@@ -13,7 +13,7 @@ later runs, stretches and stats.
    Abs is its own workout/session even when done on the same day as weights.
 3. **Stretches** (Phase 6 — same structure, sets measured in seconds, per side where
    relevant, run with the guided timer)
-4. **Runs** (later)
+4. **Runs** (later; postponed from Phase 6)
 5. **Progress** — weekly view, body weight, photos (MVP); stats (later)
 
 Five tabs is the iOS tab bar maximum. Settings (backup, etc.) lives behind an icon in Progress.
@@ -96,20 +96,41 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
 ## Stretches
 
 - Same workouts/sessions as Weights, kind 'stretches'. Always its own session, even
-  right after lifting. Finishing a Weights session offers "Start stretches"
-  (active stretches workout).
-- Exercises can be `perSide`: target seconds apply to each side, logs record the side,
-  prefill matches on side.
-- Default target (ACSM): 2 sets × 30s per side (~60s per muscle). Holds over 60s go
-  after lifting, not before.
-- Guided mode: hold → switch-sides pause (sideSwitchSec, default 5s) → next set →
-  next exercise. Controls: pause, skip, +10s, back. Shows stretch, side, set,
-  exercise note, and next up. Reps-measured drills are a "done" step, no countdown.
-- On finish, saves actual seconds per set/side. Quitting early asks whether to
-  save the partial session.
-- Starter routine: first open seeds an editable "Post-lift" program covering the major
-  groups: hamstrings, hip flexors, quads, glutes (figure-4), calves (all per side),
-  chest (doorway), lats (overhead). ~13 min.
+  right after lifting. A live Weights session's summary offers "Start stretches" for
+  3 hours after it finished (the active program's workouts with timed holds, so not the
+  monthly check), or "Resume stretches" when one is open. No rest timer and no weight
+  column for stretches.
+- Exercises can be `perSide` (a checkbox on the exercise, any kind): target seconds apply
+  to each side, logs record the side, prefill matches on side and set number. Each set is
+  an L row then an R row (`setIndex` 0 = L1, 1 = R1, ...); + Set / − Set add or remove
+  both sides. Shown as `1L`, `1R` and summarized `L 50s, 50s · R 45s, 50s`.
+- Default target: 2 sets × 50s per side (~10 min per muscle per week at 6 sessions;
+  evidence: gains plateau ~4 min/session, ~10 min/week per muscle).
+- Guided mode (`#/stretches/guided/<session>`, full screen; Start on a stretches workout
+  with timed holds opens it): hold → switch-sides pause (sideSwitchSec, default 5s,
+  Settings → Stretches) → next set → next exercise, advancing on its own. The pause comes
+  before every hold ("Get ready", "Switch sides", "Next stretch"; tap to start now).
+  Controls: pause, skip, +10s, back. Shows stretch, side, set, exercise note, and next up.
+  Reps drills and cm measurements are a "done" step, no countdown.
+  A hold lasts what was typed into the set, else last time's value, else the target.
+- Each finished hold ticks its set right away with the seconds actually held (+10s
+  included) at the moment it ended, so progress is in the database. Only the running
+  phase (step, start time, pauses) is kept in localStorage, as timestamps, so the time
+  left survives a relaunch, and a phase that ended in the background is caught up from
+  when it ended. Back unticks the previous step and redoes it; skipped steps are not
+  logged (the end screen offers to do them).
+- Stop pauses and asks: save what's done (a partial session), keep it open for later
+  (the session list, with "Continue guided"), or discard. Last 3s of a countdown turn the
+  screen orange, like the rest Timer.
+- Starter routine: when the Stretches tab is empty, show "Add starter routine".
+  Adds a "Post-lift" program: hamstrings, hip flexor/quad (kneeling lunge),
+  glutes (figure-4), calves (all per side), chest (doorway), lats (overhead). ~17 min.
+- Flexibility check: also added by the starter button, a "Monthly check" workout
+  with exercises measured in cm: toe touch, knee-to-wall (per side), kneeling
+  lunge to wall (per side). The weekly view nudges when the last check is ≥4 weeks old.
+  cm can be negative (toe touch short of the toes; a +/− button, as the iOS number pad
+  has no minus). Bigger = better: the weekly view compares the best cm, not a sum.
+  It's logged in the session list (or guided, as "done" steps).
 - No range-of-motion metric for now; use exercise note + progress photos.
 
 ## Progress
@@ -172,7 +193,7 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
 ```
 programs:         id, name, kind ('weights'|'abs'|'stretches'), active, createdAt, archivedAt?
 workouts:         id, programId, name, order, archived
-exercises:        id, name, measure ('reps'|'seconds'), perSide (default false), bodyweight?, archived
+exercises:        id, name, measure ('reps'|'seconds'|'cm'), perSide (default false), bodyweight?, archived
                   (global library)
 workoutExercises: id, workoutId, exerciseId, order, targetSets, repMin?, repMax?,
                   targetSeconds?, restSec?, note, archived, clonedFromId?
@@ -182,7 +203,7 @@ sessionExercises: id, sessionId, exerciseId, workoutExerciseId (null = today-onl
                   exerciseName, order, targetSets?, repMin?, repMax?, targetSeconds?,
                   restSec?, note
 setLogs:          id, sessionExerciseId, sessionId, exerciseId, setIndex,
-                  weightKg (null = bodyweight), reps?, seconds?, side ('L'|'R', null = not per side),
+                  weightKg (null = bodyweight), reps?, seconds?, cm?, side ('L'|'R', null = not per side),
                   doneAt? (tick time; only unticked while the session is open)
 bodyWeights:      id, date, kg, enteredAt? (when last saved)
 photos:           id, takenAt, sessionId?, blob, thumb, enteredAt? (when added)
@@ -210,5 +231,6 @@ meta:             key, value   (lastBackupAt, sideSwitchSec, ...)
 3. Backup export/import.
 4. Body weight + photos.
 5. Weekly view.
-6. Stretches (guided timer, per-side, starter routine), Runs.
+6. Stretches (guided timer, per-side, starter routine, monthly flexibility check).
+   Runs was postponed to a later phase.
 7. Stats page.

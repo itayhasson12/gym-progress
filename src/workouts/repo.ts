@@ -1,4 +1,4 @@
-// Data operations for the generic workout feature (Weights, Abs, later Stretches).
+// Data operations for the generic workout feature (Weights, Abs, Stretches).
 // Every function takes the database first so tests can use their own.
 //
 // Rules (docs/spec.md):
@@ -19,10 +19,12 @@ import type {
   Session,
   SessionExercise,
   SetLog,
+  Side,
   Workout,
   WorkoutExercise,
   WorkoutKind,
 } from '../db/types';
+import { amountFieldOf } from '../lib/format';
 
 export const DEFAULT_REST_SEC = 90;
 /** An open session with no activity for this long is closed automatically. */
@@ -181,6 +183,8 @@ export interface NewExercise {
   name: string;
   measure: Measure;
   bodyweight: boolean;
+  /** Targets apply to each side; sets are logged per side (stretches). */
+  perSide?: boolean;
 }
 
 export async function createExercise(db: GymDb, input: NewExercise): Promise<Exercise> {
@@ -188,7 +192,7 @@ export async function createExercise(db: GymDb, input: NewExercise): Promise<Exe
     id: newId(),
     name: input.name.trim(),
     measure: input.measure,
-    perSide: false,
+    perSide: input.perSide ?? false,
     bodyweight: input.bodyweight,
     archived: false,
   };
@@ -200,7 +204,7 @@ export async function createExercise(db: GymDb, input: NewExercise): Promise<Exe
 export async function updateExercise(
   db: GymDb,
   id: Id,
-  patch: Partial<Pick<Exercise, 'name' | 'bodyweight'>>,
+  patch: Partial<Pick<Exercise, 'name' | 'bodyweight' | 'perSide'>>,
 ): Promise<void> {
   await db.exercises.update(id, patch.name === undefined ? patch : { ...patch, name: patch.name.trim() });
 }
@@ -451,10 +455,20 @@ export async function previousSets(
   return latestFinished(db, anywhere, excludeSessionId, before);
 }
 
-/** The placeholder for set i: the same set last time, else last time's final set. */
-export function placeholderFor(previous: PreviousSets | null, setIndex: number): SetLog | undefined {
+/**
+ * The placeholder for the n-th set (0-based) of a side: the same set last time,
+ * else last time's final set. Per-side exercises match on side (falling back to
+ * all of last time's sets if it had none of that side).
+ */
+export function placeholderFor(
+  previous: PreviousSets | null,
+  ordinal: number,
+  side: Side | null = null,
+): SetLog | undefined {
   if (!previous || previous.sets.length === 0) return undefined;
-  return previous.sets[setIndex] ?? previous.sets[previous.sets.length - 1];
+  const sameSide = side === null ? [] : previous.sets.filter((s) => s.side === side);
+  const candidates = sameSide.length > 0 ? sameSide : previous.sets;
+  return candidates[ordinal] ?? candidates[candidates.length - 1];
 }
 
 // ---------------------------------------------------------------- Sessions
@@ -478,7 +492,7 @@ export async function getOpenSession(db: GymDb, kind: WorkoutKind): Promise<Sess
   return null;
 }
 
-function emptySet(se: SessionExercise, setIndex: number): SetLog {
+function emptySet(se: SessionExercise, setIndex: number, side: Side | null = null): SetLog {
   return {
     id: newId(),
     sessionExerciseId: se.id,
@@ -486,8 +500,27 @@ function emptySet(se: SessionExercise, setIndex: number): SetLog {
     exerciseId: se.exerciseId,
     setIndex,
     weightKg: null,
-    side: null,
+    side,
   };
+}
+
+/** `count` empty sets from `firstIndex` on; per side, each set is an L row then an R row. */
+function emptySets(se: SessionExercise, count: number, perSide: boolean, firstIndex = 0): SetLog[] {
+  const rows: SetLog[] = [];
+  for (let i = 0; i < Math.max(1, count); i++) {
+    if (perSide) {
+      rows.push(emptySet(se, firstIndex + rows.length, 'L'));
+      rows.push(emptySet(se, firstIndex + rows.length, 'R'));
+    } else {
+      rows.push(emptySet(se, firstIndex + i));
+    }
+  }
+  return rows;
+}
+
+/** How many earlier rows of a set list have the same side as row i (its set number − 1). */
+export function sideOrdinal(sets: Pick<SetLog, 'side'>[], i: number): number {
+  return sets.slice(0, i).filter((s) => s.side === sets[i]?.side).length;
 }
 
 /**
@@ -537,9 +570,7 @@ export async function startSession(
       );
       await db.sessionExercises.bulkAdd(sessionExercises);
       await db.setLogs.bulkAdd(
-        sessionExercises.flatMap((se) =>
-          Array.from({ length: Math.max(1, se.targetSets ?? 1) }, (_, i) => emptySet(se, i)),
-        ),
+        sessionExercises.flatMap((se, i) => emptySets(se, se.targetSets ?? 1, exercises[i]?.perSide ?? false)),
       );
       return session;
     },
@@ -560,7 +591,7 @@ async function openSetOf(db: GymDb, setId: Id): Promise<SetLog> {
   return set;
 }
 
-export type SetValues = Pick<SetLog, 'weightKg' | 'reps' | 'seconds'>;
+export type SetValues = Pick<SetLog, 'weightKg' | 'reps' | 'seconds' | 'cm'>;
 
 /**
  * Changes a set's weight. Like the notes routine ("one weight for all sets"),
@@ -577,11 +608,11 @@ export async function setWeight(db: GymDb, setId: Id, weightKg: number | null): 
   });
 }
 
-/** Sets reps or seconds; undefined = empty field. */
+/** Sets reps, seconds or cm; undefined = empty field. */
 export async function setAmount(
   db: GymDb,
   setId: Id,
-  field: 'reps' | 'seconds',
+  field: 'reps' | 'seconds' | 'cm',
   value: number | undefined,
 ): Promise<void> {
   await db.transaction('rw', [db.sessions, db.setLogs], async () => {
@@ -604,7 +635,7 @@ export async function tickSet(
   return db.transaction('rw', [db.sessions, db.setLogs, db.exercises], async () => {
     const set = await openSetOf(db, setId);
     const exercise = await db.exercises.get(set.exerciseId);
-    const amountField = exercise?.measure === 'seconds' ? 'seconds' : 'reps';
+    const amountField = amountFieldOf(exercise?.measure ?? 'reps');
     const amount = set[amountField] ?? placeholder?.[amountField];
     if (amount === undefined) return false;
 
@@ -612,6 +643,23 @@ export async function tickSet(
     if (exercise?.bodyweight && weightKg === 0) weightKg = null;
     await db.setLogs.update(setId, { weightKg, [amountField]: amount, doneAt: now });
     return true;
+  });
+}
+
+/**
+ * Logs a set with what was actually done and ticks it (Stretches guided mode:
+ * the seconds really held, at the moment the hold ended).
+ */
+export async function completeSet(
+  db: GymDb,
+  setId: Id,
+  field: 'reps' | 'seconds' | 'cm',
+  value: number,
+  doneAt: EpochMs = Date.now(),
+): Promise<void> {
+  await db.transaction('rw', [db.sessions, db.setLogs], async () => {
+    await openSetOf(db, setId);
+    await db.setLogs.update(setId, { [field]: value, doneAt });
   });
 }
 
@@ -623,28 +671,42 @@ export async function untickSet(db: GymDb, setId: Id): Promise<void> {
 }
 
 export async function addSet(db: GymDb, sessionExerciseId: Id): Promise<void> {
-  await db.transaction('rw', [db.sessions, db.sessionExercises, db.setLogs], async () => {
+  await db.transaction('rw', [db.sessions, db.sessionExercises, db.setLogs, db.exercises], async () => {
     const se = await db.sessionExercises.get(sessionExerciseId);
     if (!se) return;
     await requireOpen(db, se.sessionId);
     const sets = await db.setLogs.where('sessionExerciseId').equals(se.id).toArray();
     const last = sets.sort((a, b) => a.setIndex - b.setIndex).at(-1);
-    const set = emptySet(se, (last?.setIndex ?? -1) + 1);
+    const perSide = last ? last.side !== null : ((await db.exercises.get(se.exerciseId))?.perSide ?? false);
+    const added = emptySets(se, 1, perSide, (last?.setIndex ?? -1) + 1);
     // Carry the weight forward, like a new line in the notes.
-    if (last) set.weightKg = last.weightKg;
-    await db.setLogs.add(set);
+    if (last) for (const set of added) set.weightKg = last.weightKg;
+    await db.setLogs.bulkAdd(added);
   });
 }
 
-/** Removes the last set of an exercise in an open session. */
+/** The rows of an exercise's last set: one row, or the L/R pair of a per-side one. */
+export function lastSetRows(sets: SetLog[]): SetLog[] {
+  const sorted = [...sets].sort((a, b) => a.setIndex - b.setIndex);
+  const last = sorted.at(-1);
+  if (!last) return [];
+  const before = sorted.at(-2);
+  return last.side === 'R' && before?.side === 'L' ? [before, last] : [last];
+}
+
+/**
+ * Removes the last set (both sides of a per-side one) of an exercise in an
+ * open session, unless it's ticked or the only one.
+ */
 export async function removeLastSet(db: GymDb, sessionExerciseId: Id): Promise<void> {
   await db.transaction('rw', [db.sessions, db.sessionExercises, db.setLogs], async () => {
     const se = await db.sessionExercises.get(sessionExerciseId);
     if (!se) return;
     await requireOpen(db, se.sessionId);
     const sets = await db.setLogs.where('sessionExerciseId').equals(se.id).toArray();
-    const last = sets.sort((a, b) => a.setIndex - b.setIndex).at(-1);
-    if (last) await db.setLogs.delete(last.id);
+    const rows = lastSetRows(sets);
+    if (rows.length === sets.length || rows.some((s) => s.doneAt !== undefined)) return;
+    await db.setLogs.bulkDelete(rows.map((s) => s.id));
   });
 }
 
@@ -698,8 +760,9 @@ async function newTodayOnly(
   });
   await db.sessionExercises.add(se);
   const previous = await previousSets(db, { workoutExerciseId: null, exerciseId }, sessionId);
-  const count = se.targetSets ?? previous?.sets.length ?? DEFAULT_TODAY_ONLY_SETS;
-  await db.setLogs.bulkAdd(Array.from({ length: Math.max(1, count) }, (_, i) => emptySet(se, i)));
+  const previousCount = previous && (exercise.perSide ? Math.ceil(previous.sets.length / 2) : previous.sets.length);
+  const count = se.targetSets ?? previousCount ?? DEFAULT_TODAY_ONLY_SETS;
+  await db.setLogs.bulkAdd(emptySets(se, count, exercise.perSide));
   return se;
 }
 
