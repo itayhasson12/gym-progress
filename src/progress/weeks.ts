@@ -10,6 +10,7 @@ import type {
   IsoDate,
   Measure,
   Photo,
+  Run,
   Session,
   SessionExercise,
   SetLog,
@@ -54,6 +55,9 @@ export interface WeekSummary {
   bodyWeight: { kg: number; date: IsoDate; deltaKg?: number } | null;
   /** Newest first, in the week they were taken (not added). */
   photos: Photo[];
+  /** Runs on that week's dates, oldest first. */
+  runs: Run[];
+  runKm: number;
   /** Exercises that went up / down vs their last earlier week. */
   up: number;
   down: number;
@@ -69,6 +73,7 @@ export interface WeeksInput {
   exercises: Exercise[];
   bodyWeights: BodyWeight[];
   photos: Photo[];
+  runs: Run[];
   now: EpochMs;
 }
 
@@ -112,7 +117,7 @@ function changeOf(current: Performance, previous: Performance | undefined): Exer
 }
 
 /**
- * Every week that has a finished session, a body weight or a photo, newest
+ * Every week that has a finished session, a run, a body weight or a photo, newest
  * first. The current week is included once there's any data at all.
  */
 export function buildWeeks(input: WeeksInput): WeekSummary[] {
@@ -149,6 +154,7 @@ export function buildWeeks(input: WeeksInput): WeekSummary[] {
   for (const s of input.sessions) weekStarts.add(weekOfMoment(s.startedAt));
   for (const b of input.bodyWeights) weekStarts.add(weekOfDate(b.date));
   for (const p of input.photos) weekStarts.add(weekOfMoment(p.takenAt));
+  for (const r of input.runs) weekStarts.add(weekOfDate(r.date));
   if (weekStarts.size > 0) weekStarts.add(weekOfMoment(input.now));
 
   const bodyWeights = [...input.bodyWeights].sort((a, b) => a.date.localeCompare(b.date));
@@ -203,6 +209,10 @@ export function buildWeeks(input: WeeksInput): WeekSummary[] {
 
       const photos = input.photos.filter((p) => weekOfMoment(p.takenAt) === start).sort((a, b) => b.takenAt - a.takenAt);
 
+      const runs = input.runs
+        .filter((r) => weekOfDate(r.date) === start)
+        .sort((a, b) => a.date.localeCompare(b.date) || (a.enteredAt ?? 0) - (b.enteredAt ?? 0));
+
       const isUp = (c: ExerciseChange) => (c.type === 'weight' && c.deltaKg > 0) || (c.type === 'amount' && c.delta > 0);
       const isDown = (c: ExerciseChange) => (c.type === 'weight' && c.deltaKg < 0) || (c.type === 'amount' && c.delta < 0);
 
@@ -213,6 +223,8 @@ export function buildWeeks(input: WeeksInput): WeekSummary[] {
         exercises: weekExercises,
         bodyWeight,
         photos,
+        runs,
+        runKm: Math.round(runs.reduce((km, r) => km + r.distanceKm, 0) * 100) / 100,
         up: weekExercises.filter((e) => isUp(e.change)).length,
         down: weekExercises.filter((e) => isDown(e.change)).length,
       };
@@ -221,9 +233,9 @@ export function buildWeeks(input: WeeksInput): WeekSummary[] {
   return weeks;
 }
 
-/** Reads every finished session and its sets, body weights and photos (the weekly view's and stats' input). */
+/** Reads every finished session and its sets, body weights, photos and runs (the weekly view's and stats' input). */
 export async function readHistory(db: GymDb, now: EpochMs = Date.now()): Promise<WeeksInput> {
-  const [allSessions, workouts, programs, sessionExercises, setLogs, exercises, bodyWeights, photos] = await Promise.all([
+  const [allSessions, workouts, programs, sessionExercises, setLogs, exercises, bodyWeights, photos, runs] = await Promise.all([
     db.sessions.toArray(),
     db.workouts.toArray(),
     db.programs.toArray(),
@@ -232,6 +244,7 @@ export async function readHistory(db: GymDb, now: EpochMs = Date.now()): Promise
     db.exercises.toArray(),
     db.bodyWeights.toArray(),
     db.photos.toArray(),
+    db.runs.toArray(),
   ]);
   const sessions = allSessions.filter((s) => s.finishedAt !== undefined);
   const finished = new Set(sessions.map((s) => s.id));
@@ -251,6 +264,7 @@ export async function readHistory(db: GymDb, now: EpochMs = Date.now()): Promise
     exercises,
     bodyWeights,
     photos,
+    runs,
     now,
   };
 }

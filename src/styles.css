@@ -17,10 +17,11 @@
   --destructive: #dc2626;
   --timer-final: #c2410c;
   --timer-go: #15803d;
-  /* Chart series per workout kind (categorical slots 1-3, validated for CVD in both modes). */
+  /* Chart series per workout kind and runs (categorical slots 1-4, validated for CVD in both modes). */
   --series-weights: #2a78d6;
   --series-abs: #eb6834;
   --series-stretches: #1baf7a;
+  --series-runs: #eda100;
 
   --tabbar-height: 50px;
   --gutter: 16px;
@@ -54,6 +55,7 @@
     --series-weights: #3987e5;
     --series-abs: #d95926;
     --series-stretches: #199e70;
+    --series-runs: #c98500;
   }
 }
 
@@ -1602,6 +1604,9 @@ a.segment {
 .chart-swatch-stretches {
   background: var(--series-stretches);
 }
+.chart-swatch-runs {
+  background: var(--series-runs);
+}
 .stats-note {
   margin: 0;
   font-size: 13px;
@@ -1640,4 +1645,32 @@ a.segment {
 }
 .pr-row-date {
   grid-column: 1 / -1;
+}
+
+/* ------------------------------------------------------------ Runs */
+.run-row {
+  min-height: 44px;
+  gap: 12px;
+  align-items: center;
+}
+.run-row-main {
+  flex: 1;
+  min-width: 0;
+}
+.run-note {
+  display: block;
+  /* Under the date even when the note is Hebrew (dir="auto" keeps its text order). */
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-row-figures {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+.run-row-km {
+  font-weight: 600;
 }
