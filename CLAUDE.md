@@ -17,6 +17,8 @@ Personal, single-user workout tracker for iPhone. Built as an installable PWA
 - UI language: English (LTR). User-entered text is often Hebrew: use `dir="auto"`
   on text inputs and displayed notes/names.
 - Logs are append-only history. Never mutate past sessions when templates change.
+  One exception, asked for by the user: a finished session can be deleted outright
+  (Delete session, after a confirmation). Nothing else may delete or edit history.
 - Weekly views are computed from logs, never stored as copies.
 - Exercises are a global library; history and progress are keyed by `exerciseId`.
 - Weights / Abs / Stretches are one generic workout implementation keyed by `kind`.

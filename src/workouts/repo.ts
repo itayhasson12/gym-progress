@@ -2,14 +2,17 @@
 // Every function takes the database first so tests can use their own.
 //
 // Rules (docs/spec.md):
-// - Finished sessions are history: nothing here edits them.
+// - Finished sessions are history: nothing here edits them. The only exception
+//   is deleting one outright, when the user asks to (deleteFinishedSession).
 // - A session starts only from an explicit Start. Its sets begin empty; the
 //   previous session's values are placeholders until the set is ticked.
 // - Finishing drops unticked sets and exercises with no ticked sets. A session
 //   with nothing ticked is discarded, never saved.
 
+import { noteDeletedSinceBackup } from '../backup/backup';
 import type { GymDb } from '../db/db';
 import { newId } from '../db/ids';
+import { getMeta } from '../db/meta';
 import type {
   EpochMs,
   Exercise,
@@ -824,6 +827,38 @@ export async function discardSession(db: GymDb, sessionId: Id): Promise<void> {
     await db.setLogs.where('sessionId').equals(sessionId).delete();
     await db.sessionExercises.where('sessionId').equals(sessionId).delete();
     await db.sessions.delete(sessionId);
+  });
+}
+
+/**
+ * Deletes a finished session the user asked to remove (a mistake or a test),
+ * with its exercises and sets. Photos added after it are kept, unlinked.
+ * Library exercises only it used (today-only ones) go too. Rows the last
+ * backup holds are noted, so the next backup isn't taken for lost data.
+ * Once a workout has no sessions left, it can be deleted again.
+ */
+export async function deleteFinishedSession(db: GymDb, sessionId: Id): Promise<void> {
+  await db.transaction('rw', [...DELETE_TABLES(db), db.photos, db.meta], async () => {
+    const session = await db.sessions.get(sessionId);
+    if (!session) return;
+    if (session.finishedAt === undefined) throw new Error('This session is still open: discard it instead.');
+    const sets = await db.setLogs.where('sessionId').equals(sessionId).toArray();
+    const exercises = await db.sessionExercises.where('sessionId').equals(sessionId).toArray();
+    for (const photo of await db.photos.where('sessionId').equals(sessionId).toArray()) {
+      const { sessionId: _unlinked, ...rest } = photo;
+      await db.photos.put(rest);
+    }
+    await db.setLogs.bulkDelete(sets.map((s) => s.id));
+    await db.sessionExercises.bulkDelete(exercises.map((e) => e.id));
+    await db.sessions.delete(sessionId);
+    for (const exerciseId of new Set(exercises.map((e) => e.exerciseId))) await deleteExerciseIfUnused(db, exerciseId);
+
+    const lastBackupAt = await getMeta<EpochMs>(db, 'lastBackupAt');
+    const enteredAt = session.loggedAt ?? session.finishedAt;
+    if (lastBackupAt !== undefined && enteredAt < lastBackupAt) {
+      await noteDeletedSinceBackup(db, 'sessions', 1);
+      await noteDeletedSinceBackup(db, 'setLogs', sets.length);
+    }
   });
 }
 

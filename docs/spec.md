@@ -52,6 +52,12 @@ Weights, Abs and Stretches share one generic "workout" implementation, parameter
   from a deleted one are re-pointed to its source, so prefill history stays linked.
   Deleting the active program makes the most recently archived one active again
   (undoes a mistaken "Start new program"). Anything with history can only be archived.
+- **Delete session**: a finished session (a test, a mistake) can be deleted from its
+  summary, after a confirmation: its exercises and sets are removed from history,
+  weeks and stats; photos added after it stay, unlinked; a today-only library exercise
+  only it used goes too. If the last backup holds it, it's recorded in
+  `meta.deletedSinceBackup` so the next backup doesn't warn. Once a workout has no
+  sessions left it can be deleted like one that was never started (and so its program).
 - **Log past session** (e.g. the weeks before the app; a small link under the workout
   list): pick a workout and an earlier day; the session is dated that day (noon), with placeholders from the session before
   that day, no rest timer, and **Save** finishes it on that day (`finishedAt` =

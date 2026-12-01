@@ -17,6 +17,7 @@ import {
   closeStaleSessions,
   createExercise,
   createProgram,
+  deleteFinishedSession,
   discardSession,
   finishSession,
   getActiveProgram,
@@ -211,6 +212,42 @@ describe('sessions', () => {
     await expect(untickSet(db, set.id)).rejects.toThrow();
     await expect(discardSession(db, session.id)).rejects.toThrow();
     expect((await db.setLogs.get(set.id))?.weightKg).toBe(60);
+  });
+
+  it('deletes a finished session on request; photos stay, the workout becomes deletable', async () => {
+    const { workout, bench, pullUp } = await setup();
+    const keep = await doSession(workout, T, new Map([[bench.id, [{ weightKg: 60, reps: 8 }]]]));
+    const mistake = await doSession(workout, T + 24 * HOUR, new Map([[bench.id, [{ weightKg: 100, reps: 1 }]], [pullUp.id, [{ weightKg: null, reps: 5 }]]]));
+    await db.photos.add({ id: 'ph', takenAt: T, sessionId: mistake.id, blob: new Blob(), thumb: new Blob() });
+
+    await expect(deleteFinishedSession(db, (await startSession(db, workout.id, T + 48 * HOUR)).id)).rejects.toThrow();
+    await discardSession(db, (await getOpenSession(db, 'weights'))!.id);
+
+    await deleteFinishedSession(db, mistake.id);
+    expect(await db.sessions.get(mistake.id)).toBeUndefined();
+    expect(await db.sessionExercises.where('sessionId').equals(mistake.id).count()).toBe(0);
+    expect(await db.setLogs.where('sessionId').equals(mistake.id).count()).toBe(0);
+    expect(await db.setLogs.where('sessionId').equals(keep.id).count()).toBe(1);
+    expect((await db.photos.get('ph'))?.sessionId).toBeUndefined();
+    // Library exercises with slots stay.
+    expect(await db.exercises.get(pullUp.id)).toBeDefined();
+    // Nothing was backed up yet, so nothing to note.
+    expect(await db.meta.get('deletedSinceBackup')).toBeUndefined();
+
+    expect(await canDeleteWorkout(db, workout.id)).toBe(false);
+    await deleteFinishedSession(db, keep.id);
+    expect(await canDeleteWorkout(db, workout.id)).toBe(true);
+  });
+
+  it('notes deleted sessions that the last backup holds', async () => {
+    const { workout, bench } = await setup();
+    const before = await doSession(workout, T, new Map([[bench.id, [{ weightKg: 60, reps: 8 }, { weightKg: 60, reps: 8 }]]]));
+    await db.meta.put({ key: 'lastBackupAt', value: T + 10 * HOUR });
+    const after = await doSession(workout, T + 24 * HOUR, new Map([[bench.id, [{ weightKg: 60, reps: 8 }]]]));
+    await deleteFinishedSession(db, after.id);
+    expect(await db.meta.get('deletedSinceBackup')).toBeUndefined();
+    await deleteFinishedSession(db, before.id);
+    expect((await db.meta.get('deletedSinceBackup'))?.value).toEqual({ sessions: 1, setLogs: 2 });
   });
 
   it('closes stale open sessions: saved if something was ticked, else discarded', async () => {
