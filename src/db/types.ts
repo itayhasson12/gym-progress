@@ -73,11 +73,20 @@ export interface WorkoutExercise {
 export interface Session {
   id: Id;
   workoutId: Id;
+  /** For a past session logged later: the chosen day (noon, Jerusalem). */
   startedAt: EpochMs;
-  /** Unset while the session is still in progress. */
+  /**
+   * Unset while the session is still in progress. A past session logged later
+   * finishes at its startedAt (its real duration is unknown).
+   */
   finishedAt?: EpochMs;
   /** Belongs to this session only. */
   note: string;
+  /**
+   * Set only on a past session logged after the fact ("Log past session"):
+   * when it was entered. Added in Phase 3, not indexed; missing = live session.
+   */
+  loggedAt?: EpochMs;
 }
 
 /**

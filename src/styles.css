@@ -226,13 +226,23 @@ a {
   color: var(--accent);
 }
 
-/* "New version" banner, floating above the tab bar. */
-.update-banner {
+/* Banners floating above the tab bar ("New version", weekly backup). */
+.floating-banners {
   position: fixed;
   right: calc(12px + env(safe-area-inset-right));
   bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + 12px);
   left: calc(12px + env(safe-area-inset-left));
   z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.floating-banners > * {
+  pointer-events: auto;
+}
+.update-banner,
+.backup-banner {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -244,6 +254,19 @@ a {
 .update-banner-text {
   flex: 1;
   font-weight: 600;
+}
+.backup-banner-text {
+  flex: 1;
+  min-width: 0;
+}
+.backup-banner-title {
+  display: block;
+  font-weight: 600;
+}
+.backup-banner-sub {
+  display: block;
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 
 .button-primary,
@@ -445,6 +468,14 @@ a.button-plain {
 }
 .workout-card-actions .button-primary {
   min-width: 110px;
+}
+/* A rarely used action under a list, e.g. "Log a past session". */
+.subtle-link {
+  display: block;
+  margin: 20px auto 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 400;
 }
 
 .slot-list {

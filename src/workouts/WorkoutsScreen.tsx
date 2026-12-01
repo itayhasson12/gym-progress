@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { ChevronDownIcon } from '../components/Icons';
-import { act, NameSheet, navigate } from '../components/ui';
+import { act, Field, NameSheet, navigate, Sheet } from '../components/ui';
 import { db } from '../db/db';
-import type { Id, Program, Session, WorkoutKind } from '../db/types';
+import type { Id, Program, Session, Workout, WorkoutKind } from '../db/types';
 import { formatDay, formatDuration, formatTarget, summarizeSets } from '../lib/format';
 import { useLive } from '../lib/useLive';
+import { addDays, isoDateOf, jerusalemTime } from '../lib/week';
 import {
   addWorkout,
   archiveWorkout,
@@ -81,6 +82,7 @@ function ProgramView({ kind, program }: { kind: WorkoutKind; program: Program })
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState<Id | null>(null);
   const [sheet, setSheet] = useState<SheetState>(null);
+  const [logPast, setLogPast] = useState(false);
 
   if (workouts === undefined || open === undefined) return null;
   const openWorkout = open ? workouts.find((w) => w.workout.id === open.workoutId) : undefined;
@@ -152,6 +154,26 @@ function ProgramView({ kind, program }: { kind: WorkoutKind; program: Program })
         </div>
       )}
 
+      {!editing && !open && workouts.some((w) => w.slots.length > 0) && (
+        <button type="button" className="button-plain subtle-link" onClick={() => setLogPast(true)}>
+          Log a past session…
+        </button>
+      )}
+
+      {logPast && (
+        <PastSessionSheet
+          workouts={workouts.filter((w) => w.slots.length > 0).map((w) => w.workout)}
+          onClose={() => setLogPast(false)}
+          onSave={(workoutId, date) =>
+            act(async () => {
+              const now = Date.now();
+              const session = await startSession(db, workoutId, now, Math.min(jerusalemTime(date, 12), now));
+              setLogPast(false);
+              navigate(`#/${kind}/session/${session.id}`);
+            })
+          }
+        />
+      )}
       {sheet === 'add-workout' && (
         <NameSheet
           title="New workout"
@@ -270,11 +292,6 @@ export function WorkoutCard(props: {
               <a className="button-plain" href={`#/${kind}/workout/${view.workout.id}`}>
                 Edit
               </a>
-              {view.last && (
-                <a className="button-plain" href={`#/${kind}/session/${view.last.id}`}>
-                  Last session
-                </a>
-              )}
               {isOpenHere ? (
                 <a className="button-primary" href={`#/${kind}/session/${open!.id}`}>
                   Resume
@@ -391,5 +408,42 @@ function EditList(props: {
         A new program starts as a copy of this one. This one is archived, and its history stays.
       </p>
     </>
+  );
+}
+
+/** Pick the workout and day of a session done earlier, e.g. in the weeks before the app. */
+function PastSessionSheet(props: {
+  workouts: Workout[];
+  onSave: (workoutId: Id, date: string) => void;
+  onClose: () => void;
+}) {
+  const today = isoDateOf(Date.now());
+  const [workoutId, setWorkoutId] = useState(props.workouts[0]?.id ?? '');
+  const [date, setDate] = useState(addDays(today, -7));
+  const valid = workoutId !== '' && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= today;
+  return (
+    <Sheet
+      title="Log past session"
+      submitLabel="Next"
+      submitDisabled={!valid}
+      onClose={props.onClose}
+      onSubmit={() => props.onSave(workoutId, date)}
+    >
+      <p className="sheet-text">
+        For a workout you did on an earlier day. Tick the sets you did, then Save. No rest timer.
+      </p>
+      <Field label="Workout">
+        <select className="text-field" dir="auto" value={workoutId} onChange={(e) => setWorkoutId(e.target.value)}>
+          {props.workouts.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Day">
+        <input className="text-field" type="date" max={today} value={date} onChange={(e) => setDate(e.target.value)} />
+      </Field>
+    </Sheet>
   );
 }

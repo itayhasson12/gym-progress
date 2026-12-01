@@ -291,13 +291,17 @@ async function latestFinished(
   db: GymDb,
   candidates: SessionExercise[],
   excludeSessionId: Id | undefined,
+  before: EpochMs,
 ): Promise<PreviousSets | null> {
   const relevant = candidates.filter((se) => se.sessionId !== excludeSessionId);
   if (relevant.length === 0) return null;
   const sessions = await db.sessions.bulkGet(relevant.map((se) => se.sessionId));
   const ranked = relevant
     .map((se, i) => ({ se, session: sessions[i] }))
-    .filter((x): x is { se: SessionExercise; session: Session } => x.session?.finishedAt !== undefined)
+    .filter(
+      (x): x is { se: SessionExercise; session: Session } =>
+        x.session?.finishedAt !== undefined && x.session.startedAt < before,
+    )
     .sort((a, b) => b.session.startedAt - a.session.startedAt);
   for (const { se, session } of ranked) {
     const sets = await db.setLogs.where('sessionExerciseId').equals(se.id).toArray();
@@ -312,20 +316,23 @@ async function latestFinished(
  * What was done last time, shown as placeholders: the last finished session of
  * this template slot (following "Start new program" copies back), otherwise
  * the last finished session of the exercise anywhere, otherwise nothing.
+ * Only sessions that started before `before` count, so a past session being
+ * logged later gets the session before it, not a newer one.
  */
 export async function previousSets(
   db: GymDb,
   target: { workoutExerciseId: Id | null; exerciseId: Id },
   excludeSessionId?: Id,
+  before: EpochMs = Number.POSITIVE_INFINITY,
 ): Promise<PreviousSets | null> {
   if (target.workoutExerciseId) {
     const lineage = await slotLineage(db, target.workoutExerciseId);
     const sameSlot = await db.sessionExercises.where('workoutExerciseId').anyOf(lineage).toArray();
-    const found = await latestFinished(db, sameSlot, excludeSessionId);
+    const found = await latestFinished(db, sameSlot, excludeSessionId, before);
     if (found) return found;
   }
   const anywhere = await db.sessionExercises.where('exerciseId').equals(target.exerciseId).toArray();
-  return latestFinished(db, anywhere, excludeSessionId);
+  return latestFinished(db, anywhere, excludeSessionId, before);
 }
 
 /** The placeholder for set i: the same set last time, else last time's final set. */
@@ -370,8 +377,16 @@ function emptySet(se: SessionExercise, setIndex: number): SetLog {
 /**
  * Starts a session of a workout: snapshots each template slot into the session
  * and creates its empty sets (the target number of them).
+ * With `pastDay` (a moment on an earlier day), it's a past session logged
+ * after the fact: dated that day, with no rest timer, saved on that day.
  */
-export async function startSession(db: GymDb, workoutId: Id, now: EpochMs = Date.now()): Promise<Session> {
+export async function startSession(
+  db: GymDb,
+  workoutId: Id,
+  now: EpochMs = Date.now(),
+  pastDay?: EpochMs,
+): Promise<Session> {
+  if (pastDay !== undefined && !(pastDay <= now)) throw new Error("A past session can't be in the future.");
   return db.transaction(
     'rw',
     [db.programs, db.workouts, db.exercises, db.workoutExercises, db.sessions, db.sessionExercises, db.setLogs],
@@ -380,7 +395,10 @@ export async function startSession(db: GymDb, workoutId: Id, now: EpochMs = Date
       if (!kind) throw new Error('Workout not found.');
       if (await getOpenSession(db, kind)) throw new Error('Another session is still in progress.');
 
-      const session: Session = { id: newId(), workoutId, startedAt: now, note: '' };
+      const session: Session =
+        pastDay === undefined
+          ? { id: newId(), workoutId, startedAt: now, note: '' }
+          : { id: newId(), workoutId, startedAt: pastDay, note: '', loggedAt: now };
       await db.sessions.add(session);
 
       const slots = await listSlots(db, workoutId);
@@ -633,6 +651,8 @@ export async function discardSession(db: GymDb, sessionId: Id): Promise<void> {
 /**
  * Finishes a session: keeps only ticked sets and the exercises that have some.
  * If nothing was ticked, the workout wasn't done and the session is discarded.
+ * A past session logged later is saved on its own day: it finishes at its
+ * startedAt, and so do its sets.
  */
 export async function finishSession(
   db: GymDb,
@@ -640,7 +660,8 @@ export async function finishSession(
   now: EpochMs = Date.now(),
 ): Promise<'saved' | 'discarded'> {
   return db.transaction('rw', [db.sessions, db.sessionExercises, db.setLogs], async () => {
-    await requireOpen(db, sessionId);
+    const session = await requireOpen(db, sessionId);
+    const past = session.loggedAt !== undefined;
     const sets = await db.setLogs.where('sessionId').equals(sessionId).toArray();
     const done = sets.filter((s) => s.doneAt !== undefined);
     if (done.length === 0) {
@@ -656,9 +677,11 @@ export async function finishSession(
     for (const [order, se] of ses.filter((se) => withSets.has(se.id)).entries()) {
       await db.sessionExercises.update(se.id, { order });
       const seSets = done.filter((s) => s.sessionExerciseId === se.id).sort((a, b) => a.setIndex - b.setIndex);
-      for (const [setIndex, s] of seSets.entries()) await db.setLogs.update(s.id, { setIndex });
+      for (const [setIndex, s] of seSets.entries()) {
+        await db.setLogs.update(s.id, past ? { setIndex, doneAt: session.startedAt } : { setIndex });
+      }
     }
-    await db.sessions.update(sessionId, { finishedAt: now });
+    await db.sessions.update(sessionId, { finishedAt: past ? session.startedAt : now });
     return 'saved';
   });
 }
@@ -670,7 +693,7 @@ export async function finishSession(
 export async function closeStaleSessions(db: GymDb, now: EpochMs = Date.now()): Promise<void> {
   for (const session of await listOpenSessions(db)) {
     const sets = await db.setLogs.where('sessionId').equals(session.id).toArray();
-    const lastActivity = Math.max(session.startedAt, ...sets.map((s) => s.doneAt ?? 0));
+    const lastActivity = Math.max(session.startedAt, session.loggedAt ?? 0, ...sets.map((s) => s.doneAt ?? 0));
     if (now - lastActivity < STALE_SESSION_MS) continue;
     await finishSession(db, session.id, lastActivity);
   }
@@ -726,7 +749,7 @@ export async function loadSessionView(db: GymDb, sessionId: Id): Promise<Session
   const ses = (await db.sessionExercises.where('sessionId').equals(sessionId).toArray()).sort(byOrder);
   const sets = await db.setLogs.where('sessionId').equals(sessionId).toArray();
   const exercises = await db.exercises.bulkGet(ses.map((se) => se.exerciseId));
-  const previous = await Promise.all(ses.map((se) => previousSets(db, se, sessionId)));
+  const previous = await Promise.all(ses.map((se) => previousSets(db, se, sessionId, session.startedAt)));
   return {
     session,
     workout,

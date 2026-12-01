@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { BackupBanner } from './backup/BackupBanner';
 import { AbsIcon, DumbbellIcon, GearIcon, ProgressIcon } from './components/Icons';
 import { UpdateBanner } from './components/UpdateBanner';
 import type { Id, WorkoutKind } from './db/types';
@@ -68,7 +69,10 @@ export function App() {
   return (
     <div className="app">
       <main className="screen">{renderScreen(route)}</main>
-      <UpdateBanner />
+      <div className="floating-banners">
+        <UpdateBanner />
+        {(route.screen === 'workouts' || route.screen === 'progress') && <BackupBanner />}
+      </div>
       <nav className="tabbar" aria-label="Sections">
         {TABS.map(({ tab, label, Icon }) => (
           <a key={tab} className="tab" href={`#/${tab}`} aria-current={activeTab === tab ? 'page' : undefined}>

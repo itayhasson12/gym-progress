@@ -86,7 +86,9 @@ function FinishedSession({ view }: { view: SessionView }) {
         {view.workout?.name ?? 'Workout'}
       </h1>
       <p className="screen-subtitle">
-        {formatDay(session.startedAt)}, {formatTime(session.startedAt)}–{formatTime(session.finishedAt!)}
+        {session.loggedAt !== undefined
+          ? `${formatDay(session.startedAt)} · logged later`
+          : `${formatDay(session.startedAt)}, ${formatTime(session.startedAt)}–${formatTime(session.finishedAt!)}`}
       </p>
       <ul className="list">
         {view.exercises.map(({ se, exercise, sets }) => (
@@ -123,11 +125,13 @@ function OpenSession({ kind, view }: { kind: WorkoutKind; view: SessionView }) {
   const [needsAmount, setNeedsAmount] = useState<Id | null>(null);
   const [dismissed, setDismissed] = useState(dismissedRestKey);
   const [note, setNote] = useState(session.note);
+  const past = session.loggedAt !== undefined;
 
   // The rest countdown follows the most recently ticked set. It's derived from
   // the stored tick time, so it survives leaving the screen or a relaunch.
   let rest: { key: string; endsAt: number; durationMs: number; label: string; exercise: string } | null = null;
-  for (const ex of view.exercises) {
+  // A past session logged later has no rest timer.
+  for (const ex of past ? [] : view.exercises) {
     for (const set of ex.sets) {
       if (set.doneAt === undefined) continue;
       if (rest && set.doneAt <= rest.endsAt - rest.durationMs) continue;
@@ -192,7 +196,8 @@ function OpenSession({ kind, view }: { kind: WorkoutKind; view: SessionView }) {
         {view.workout?.name ?? 'Workout'}
       </h1>
       <p className="screen-subtitle">
-        Started {formatTime(session.startedAt)} · {doneCount} {doneCount === 1 ? 'set' : 'sets'} done
+        {past ? `Past session · ${formatDay(session.startedAt)}` : `Started ${formatTime(session.startedAt)}`} · {doneCount}{' '}
+        {doneCount === 1 ? 'set' : 'sets'} done
       </p>
 
       <div className="cards">
@@ -240,7 +245,7 @@ function OpenSession({ kind, view }: { kind: WorkoutKind; view: SessionView }) {
           Discard
         </button>
         <button type="button" className="button-primary" onClick={finish}>
-          Finish workout
+          {past ? 'Save workout' : 'Finish workout'}
         </button>
       </div>
 
