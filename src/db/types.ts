@@ -1,0 +1,136 @@
+// Stored entity shapes. See docs/spec.md ("Data model") for the rules behind them.
+// Only fields listed in the Dexie schema (db.ts) are indexed; everything else is
+// filtered in memory. Booleans can't be indexed by IndexedDB at all.
+
+/** Primary key: a UUID string (see newId). */
+export type Id = string;
+/** A moment in time: milliseconds since the Unix epoch. */
+export type EpochMs = number;
+/** A calendar date, 'YYYY-MM-DD', in Asia/Jerusalem. */
+export type IsoDate = string;
+
+export type WorkoutKind = 'weights' | 'abs' | 'stretches';
+export type Measure = 'reps' | 'seconds';
+export type Side = 'L' | 'R';
+
+/** Groups the workouts of one kind. At most one active program per kind. */
+export interface Program {
+  id: Id;
+  name: string;
+  kind: WorkoutKind;
+  active: boolean;
+  createdAt: EpochMs;
+  /** Set when the program is retired; it stays browsable. */
+  archivedAt?: EpochMs;
+}
+
+/** A workout template, e.g. "A1". */
+export interface Workout {
+  id: Id;
+  programId: Id;
+  name: string;
+  order: number;
+  archived: boolean;
+}
+
+/** Global exercise library. History and progress are keyed by exercise id. */
+export interface Exercise {
+  id: Id;
+  name: string;
+  measure: Measure;
+  /** Targets apply to each side, and set logs record the side. */
+  perSide: boolean;
+  archived: boolean;
+}
+
+/** One exercise slot in a workout template. */
+export interface WorkoutExercise {
+  id: Id;
+  workoutId: Id;
+  exerciseId: Id;
+  order: number;
+  targetSets: number;
+  repMin?: number;
+  repMax?: number;
+  targetSeconds?: number;
+  restSec?: number;
+  /** Persistent exercise note: carries over to later sessions until edited. */
+  note: string;
+  archived: boolean;
+}
+
+export interface Session {
+  id: Id;
+  workoutId: Id;
+  startedAt: EpochMs;
+  /** Unset while the session is still in progress. */
+  finishedAt?: EpochMs;
+  /** Belongs to this session only. */
+  note: string;
+}
+
+/**
+ * One exercise as done in one session: a snapshot of its template slot taken
+ * when the session starts, so later template edits never change history.
+ */
+export interface SessionExercise {
+  id: Id;
+  sessionId: Id;
+  exerciseId: Id;
+  /** The template slot this came from; null = today-only exercise. */
+  workoutExerciseId: Id | null;
+  exerciseName: string;
+  order: number;
+  targetSets?: number;
+  repMin?: number;
+  repMax?: number;
+  targetSeconds?: number;
+  restSec?: number;
+  note: string;
+}
+
+export interface SetLog {
+  id: Id;
+  sessionExerciseId: Id;
+  sessionId: Id;
+  exerciseId: Id;
+  setIndex: number;
+  /** null = bodyweight. */
+  weightKg: number | null;
+  reps?: number;
+  seconds?: number;
+  /** null = not a per-side exercise. */
+  side: Side | null;
+}
+
+export interface BodyWeight {
+  id: Id;
+  date: IsoDate;
+  kg: number;
+}
+
+export interface Photo {
+  id: Id;
+  takenAt: EpochMs;
+  sessionId?: Id;
+  blob: Blob;
+  thumb: Blob;
+}
+
+export interface Run {
+  id: Id;
+  date: IsoDate;
+  distanceKm: number;
+  durationSec: number;
+  note: string;
+}
+
+/**
+ * App settings and bookkeeping, e.g. lastBackupAt, sideSwitchSec.
+ * A missing key means "use the default". The schema version is not stored
+ * here; it's Dexie's own (db.verno).
+ */
+export interface MetaEntry {
+  key: string;
+  value: unknown;
+}

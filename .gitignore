@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Build and test output
+dist/
+dev-dist/
+coverage/
+
+# Local env and editor files
+*.local
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Logs
+npm-debug.log*
+
+# Claude Code personal settings
+.claude/settings.local.json

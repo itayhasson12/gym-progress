@@ -1,0 +1,32 @@
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { App } from './App';
+import { db } from './db/db';
+import { requestPersistentStorage } from './lib/storage';
+import { DatabaseError } from './screens/DatabaseError';
+import './styles.css';
+
+const root = createRoot(document.getElementById('root')!);
+
+// Ask iOS to keep our data. Settings shows whether it was granted.
+void requestPersistentStorage();
+
+// Open (or create) the database before showing anything. If that fails, show
+// the error and stop: never delete or recreate the database to "recover".
+db.open().then(
+  () => {
+    root.render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+  },
+  (error: unknown) => {
+    console.error('Failed to open the database', error);
+    root.render(
+      <StrictMode>
+        <DatabaseError error={error} />
+      </StrictMode>,
+    );
+  },
+);

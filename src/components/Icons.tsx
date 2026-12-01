@@ -1,0 +1,78 @@
+import type { SVGProps } from 'react';
+
+type IconProps = SVGProps<SVGSVGElement>;
+
+function Svg(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false" {...props} />
+  );
+}
+
+export function DumbbellIcon(props: IconProps) {
+  return (
+    <Svg fill="currentColor" {...props}>
+      <rect x="2" y="8.5" width="3" height="7" rx="1" />
+      <rect x="5" y="6" width="3" height="12" rx="1" />
+      <rect x="8" y="11" width="8" height="2" rx="0.6" />
+      <rect x="16" y="6" width="3" height="12" rx="1" />
+      <rect x="19" y="8.5" width="3" height="7" rx="1" />
+    </Svg>
+  );
+}
+
+/** A six-pack: two columns of three. */
+export function AbsIcon(props: IconProps) {
+  return (
+    <Svg fill="currentColor" {...props}>
+      {[3.5, 9.5, 15.5].map((y) =>
+        [6, 12.75].map((x) => (
+          <rect key={`${x},${y}`} x={x} y={y} width="5.25" height="5" rx="1.6" />
+        )),
+      )}
+    </Svg>
+  );
+}
+
+export function ProgressIcon(props: IconProps) {
+  return (
+    <Svg fill="currentColor" {...props}>
+      <rect x="3.5" y="13" width="4" height="7.5" rx="1" />
+      <rect x="10" y="9" width="4" height="11.5" rx="1" />
+      <rect x="16.5" y="4" width="4" height="16.5" rx="1" />
+    </Svg>
+  );
+}
+
+const GEAR_RADIUS = 8.5;
+const GEAR_TOOTH_PERIOD = (2 * Math.PI * GEAR_RADIUS) / 8; // 8 teeth
+
+/** A gear: the teeth are a dashed ring around a solid ring. */
+export function GearIcon(props: IconProps) {
+  return (
+    <Svg fill="none" stroke="currentColor" {...props}>
+      <circle
+        cx="12"
+        cy="12"
+        r={GEAR_RADIUS}
+        strokeWidth="3"
+        strokeDasharray={`${GEAR_TOOTH_PERIOD * 0.45} ${GEAR_TOOTH_PERIOD * 0.55}`}
+      />
+      <circle cx="12" cy="12" r="5.5" strokeWidth="3" />
+    </Svg>
+  );
+}
+
+export function ChevronLeftIcon(props: IconProps) {
+  return (
+    <Svg
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      <path d="M15 5l-7 7 7 7" />
+    </Svg>
+  );
+}

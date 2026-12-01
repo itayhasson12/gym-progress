@@ -1,0 +1,149 @@
+# Gym Progress — Spec
+
+## Goal
+
+Replace a weekly notes-app routine (copy last week's note, edit it) with an app
+that keeps the full history: workouts, weights, body weight, progress photos,
+later runs, stretches and stats.
+
+## Tabs
+
+1. **Weights** (MVP)
+2. **Abs** (MVP — same structure as Weights; exercises measured in reps or seconds, e.g. plank).
+   Abs is its own workout/session even when done on the same day as weights.
+3. **Stretches** (Phase 6 — same structure, sets measured in seconds, per side where
+   relevant, run with the guided timer)
+4. **Runs** (later)
+5. **Progress** — weekly view, body weight, photos (MVP); stats (later)
+
+Five tabs is the iOS tab bar maximum. Settings (backup, etc.) lives behind an icon in Progress.
+Weights, Abs and Stretches share one generic "workout" implementation, parameterized by `kind`.
+
+## Weights
+
+- List of workout templates by name (e.g. A1, B1, Legs 1), user-ordered.
+- Tap a workout to expand its exercises. Each exercise shows its target
+  (e.g. `3 × 5–8`) and last session's actual sets as the prefill.
+- Starting a session creates a new session log prefilled from the last session
+  of that workout. User edits weight/reps per set.
+  Example entry: `Pull-up 3 × 5–8 | bodyweight — 8, 8, 5 | note`.
+  Default: one weight applied to all sets, editable per set.
+- **Rest time**: each exercise in a workout has a recommended rest (e.g. 90s, 3:00),
+  shown next to the target. Editable from the template or inline during a session;
+  either way it updates the template and carries over, like the exercise note.
+  Each set row has a ✓; ticking it starts a rest countdown (shared Timer) from the
+  exercise's restSec. Tapping the countdown dismisses it.
+- **Exercise note**: persistent, carries over to following weeks until edited.
+- **Session note**: belongs to that session only.
+- Manage templates: add / rename / reorder / archive workouts and exercises.
+  Archiving never deletes history.
+
+## Changing workouts
+
+Exercises are a global library (`exercises`); workouts reference them. Progress
+and history are tracked per exercise, so they survive any template change.
+
+- **Edit in place** (change target, reorder, add/remove an exercise): affects
+  future sessions only. Past logs keep what was actually done.
+- **Swap an exercise** (e.g. barbell row → cable row): archive the old slot, add the
+  new one. History of both exercises stays intact.
+- **New program** (e.g. a new split every few weeks): a program groups workouts.
+  "Start new program" clones the current one (exercises, targets, notes) for editing;
+  the old program is archived and still browsable. One active program per kind.
+- **Today-only change** (machine taken): in a session, swap or add an exercise
+  without touching the template.
+- **Prefill rule**: last log of that exercise in the same workout; fallback to the
+  last log of that exercise anywhere; else empty.
+
+## Timer (shared)
+
+One Timer component, used by the Weights/Abs rest timer and the Stretches guided mode.
+
+- Visual only: no sound (must not interrupt the user's music), no vibration
+  (unsupported in iOS web apps). Last 3s of a countdown = full-screen color change,
+  readable from the floor.
+- Time is computed from timestamps (startedAt + duration), never by counting ticks,
+  so it stays correct after backgrounding.
+- Screen Wake Lock while running; re-acquire on visibilitychange. Installed PWAs need
+  iOS 18.4+; if unsupported, show a "keep screen on" hint.
+- Runs only while the app is open (iOS web apps can't schedule local notifications).
+
+## Stretches
+
+- Same workouts/sessions as Weights, kind 'stretches'. Always its own session, even
+  right after lifting. Finishing a Weights session offers "Start stretches"
+  (active stretches workout).
+- Exercises can be `perSide`: target seconds apply to each side, logs record the side,
+  prefill matches on side.
+- Default target (ACSM): 2 sets × 30s per side (~60s per muscle). Holds over 60s go
+  after lifting, not before.
+- Guided mode: hold → switch-sides pause (sideSwitchSec, default 5s) → next set →
+  next exercise. Controls: pause, skip, +10s, back. Shows stretch, side, set,
+  exercise note, and next up. Reps-measured drills are a "done" step, no countdown.
+- On finish, saves actual seconds per set/side. Quitting early asks whether to
+  save the partial session.
+- Starter routine: first open seeds an editable "Post-lift" program covering the major
+  groups: hamstrings, hip flexors, quads, glutes (figure-4), calves (all per side),
+  chest (doorway), lats (overhead). ~13 min.
+- No range-of-motion metric for now; use exercise note + progress photos.
+
+## Progress
+
+- **Body weight**: one entry per week (allow any date), kg.
+- **Photos**: attach after a workout or standalone. Picked from library/camera via
+  `<input type="file" accept="image/*">`, resized client-side (~1600px long edge,
+  JPEG ~0.8) plus a thumbnail. Stored in IndexedDB, never written to the camera roll.
+  Side-by-side compare of any two dates.
+- **Weekly view**: one card per week (Sun–Sat): sessions done, per-exercise
+  changes vs previous week, body weight delta, photos. Computed, not stored.
+
+## Backup (MVP, required)
+
+- Export: one file (JSON + photos, zip) shared via the iOS share sheet
+  (`navigator.share` with files) so it can be saved to iCloud Drive / Files.
+- Import: restore from that file (replace all, with confirmation).
+- On the first open after a week closes, show the weekly summary and prompt
+  to export a backup. Show "last backup: N days ago" in settings.
+
+## Data model (Dexie)
+
+```
+programs:         id, name, kind ('weights'|'abs'|'stretches'), active, createdAt, archivedAt?
+workouts:         id, programId, name, order, archived
+exercises:        id, name, measure ('reps'|'seconds'), perSide (default false), archived     (global library)
+workoutExercises: id, workoutId, exerciseId, order, targetSets, repMin?, repMax?,
+                  targetSeconds?, restSec?, note, archived
+sessions:         id, workoutId, startedAt, finishedAt? (unset = in progress), note
+sessionExercises: id, sessionId, exerciseId, workoutExerciseId (null = today-only),
+                  exerciseName, order, targetSets?, repMin?, repMax?, targetSeconds?,
+                  restSec?, note
+setLogs:          id, sessionExerciseId, sessionId, exerciseId, setIndex,
+                  weightKg (null = bodyweight), reps?, seconds?, side ('L'|'R', null = not per side)
+bodyWeights:      id, date, kg
+photos:           id, takenAt, sessionId?, blob, thumb
+runs:             id, date, distanceKm, durationSec, note        (later)
+meta:             key, value   (lastBackupAt, sideSwitchSec, ...)
+```
+
+- **History snapshots**: starting a session copies each template slot (name, order,
+  target, rest, exercise note) into `sessionExercises`, and its `setLogs` point there.
+  Renames and template edits never rewrite history. Editing rest or the note during a
+  session updates both the template and that session's copy.
+- **IDs** are UUID strings. **Moments in time** (`createdAt`, `startedAt`, `finishedAt`,
+  `takenAt`, ...) are epoch ms. **Calendar dates** (`bodyWeights.date`, `runs.date`) are
+  `'YYYY-MM-DD'` in Asia/Jerusalem.
+- IndexedDB can't index booleans, so `active`, `archived` and `perSide` are filtered in memory.
+- The schema version is Dexie's own (`db.verno`), not a `meta` key. `meta` settings
+  fall back to their defaults when unset.
+- Schema and version history: `src/db/db.ts`.
+
+## Phases
+
+1. Scaffold PWA, Dexie schema, deploy to GitHub Pages, install on iPhone.
+2. Weights + Abs: programs/templates CRUD, session logging with prefill, both note
+   types, today-only swaps, start new program, rest timer (shared Timer component).
+3. Backup export/import.
+4. Body weight + photos.
+5. Weekly view.
+6. Stretches (guided timer, per-side, starter routine), Runs.
+7. Stats page.
