@@ -45,6 +45,13 @@ Weights, Abs and Stretches share one generic "workout" implementation, parameter
 - **Session note**: belongs to that session only.
 - Manage templates: add / rename / reorder / archive workouts and exercises.
   Archiving never deletes history.
+- **Delete** (for things added by mistake) is offered only for what was never logged:
+  an exercise slot no session came from, a workout never started (an open session
+  counts), a program none of whose workouts was started. Always after a confirmation.
+  Deleting a slot also deletes its library exercise if nothing else uses it; slots copied
+  from a deleted one are re-pointed to its source, so prefill history stays linked.
+  Deleting the active program makes the most recently archived one active again
+  (undoes a mistaken "Start new program"). Anything with history can only be archived.
 - **Log past session** (e.g. the weeks before the app; a small link under the workout
   list): pick a workout and an earlier day; the session is dated that day (noon), with placeholders from the session before
   that day, no rest timer, and **Save** finishes it on that day (`finishedAt` =

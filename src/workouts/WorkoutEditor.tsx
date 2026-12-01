@@ -9,10 +9,15 @@ import {
   addSlot,
   archiveSlot,
   archiveWorkout,
+  canDeleteWorkout,
   DEFAULT_REST_SEC,
+  deleteExerciseIfUnused,
+  deleteSlot,
+  deleteWorkout,
   listSlots,
   moveSlot,
   renameWorkout,
+  slotHasHistory,
   updateExercise,
   updateSlot,
   type SlotTarget,
@@ -23,8 +28,8 @@ import { KIND_TITLES } from './WorkoutsScreen';
 type EditorSheet =
   | null
   | { type: 'pick' }
-  | { type: 'new-slot'; exercise: Exercise }
-  | { type: 'edit-slot'; slot: WorkoutExercise; exercise: Exercise };
+  | { type: 'new-slot'; exercise: Exercise; created: boolean }
+  | { type: 'edit-slot'; slot: WorkoutExercise; exercise: Exercise; deletable: boolean };
 
 /** Edit a workout template: name, exercises, targets, rest, notes, order. */
 export function WorkoutEditor({ kind, workoutId }: { kind: WorkoutKind; workoutId: Id }) {
@@ -34,7 +39,13 @@ export function WorkoutEditor({ kind, workoutId }: { kind: WorkoutKind; workoutI
     const program = await db.programs.get(workout.programId);
     const slots = await listSlots(db, workoutId);
     const exercises = await db.exercises.bulkGet(slots.map((s) => s.exerciseId));
-    return { workout, program, slots: slots.map((slot, i) => ({ slot, exercise: exercises[i] })) };
+    return {
+      workout,
+      program,
+      slots: slots.map((slot, i) => ({ slot, exercise: exercises[i] })),
+      // Never started: added by mistake, so it can be deleted rather than archived.
+      deletable: await canDeleteWorkout(db, workoutId),
+    };
   }, [workoutId]);
   const [name, setName] = useState('');
   const [sheet, setSheet] = useState<EditorSheet>(null);
@@ -116,7 +127,12 @@ export function WorkoutEditor({ kind, workoutId }: { kind: WorkoutKind; workoutI
               type="button"
               className="edit-row-main"
               disabled={readOnly || !exercise}
-              onClick={() => exercise && setSheet({ type: 'edit-slot', slot, exercise })}
+              onClick={() =>
+                exercise &&
+                act(async () =>
+                  setSheet({ type: 'edit-slot', slot, exercise, deletable: !(await slotHasHistory(db, slot.id)) }),
+                )
+              }
             >
               <span className="slot-name" dir="auto">
                 {exercise?.name ?? '?'}
@@ -170,7 +186,20 @@ export function WorkoutEditor({ kind, workoutId }: { kind: WorkoutKind; workoutI
         </p>
       )}
 
-      {!readOnly && (
+      {!readOnly && data.deletable && (
+        <button
+          type="button"
+          className="button-destructive button-block archive-workout"
+          onClick={() => {
+            if (window.confirm(`Delete ${workout.name}? It was never started, so no history is lost. This can't be undone.`)) {
+              act(deleteWorkout(db, workout.id).then(() => navigate(`#/${kind}`)));
+            }
+          }}
+        >
+          Delete workout
+        </button>
+      )}
+      {!readOnly && !data.deletable && (
         <button
           type="button"
           className="button-destructive button-block archive-workout"
@@ -189,7 +218,7 @@ export function WorkoutEditor({ kind, workoutId }: { kind: WorkoutKind; workoutI
           kind={kind}
           title="Add exercise"
           onClose={() => setSheet(null)}
-          onPick={(exercise) => setSheet({ type: 'new-slot', exercise })}
+          onPick={(exercise, created) => setSheet({ type: 'new-slot', exercise, created })}
         />
       )}
       {sheet?.type === 'new-slot' && (
@@ -197,7 +226,11 @@ export function WorkoutEditor({ kind, workoutId }: { kind: WorkoutKind; workoutI
           exercise={sheet.exercise}
           initial={defaultTarget(kind, sheet.exercise.measure)}
           isNew
-          onClose={() => setSheet(null)}
+          onClose={() => {
+            // An exercise just created for this slot and then cancelled was a mistake.
+            if (sheet.created) act(deleteExerciseIfUnused(db, sheet.exercise.id));
+            setSheet(null);
+          }}
           onSave={(target, changes) => saveSlot(target, sheet.exercise, changes)}
         />
       )}
@@ -208,8 +241,12 @@ export function WorkoutEditor({ kind, workoutId }: { kind: WorkoutKind; workoutI
           isNew={false}
           onClose={() => setSheet(null)}
           onSave={(target, changes) => saveSlot(target, sheet.exercise, changes, sheet.slot.id)}
+          removeLabel={sheet.deletable ? 'Delete from workout' : 'Remove from workout'}
           onRemove={() => {
-            if (window.confirm(`Remove ${sheet.exercise.name} from ${workout.name}? Its history is kept.`)) {
+            if (sheet.deletable) {
+              const text = `Delete ${sheet.exercise.name} from ${workout.name}? It was never logged, so no history is lost. This can't be undone.`;
+              if (window.confirm(text)) act(deleteSlot(db, sheet.slot.id).then(() => setSheet(null)));
+            } else if (window.confirm(`Remove ${sheet.exercise.name} from ${workout.name}? Its history is kept.`)) {
               act(archiveSlot(db, sheet.slot.id).then(() => setSheet(null)));
             }
           }}

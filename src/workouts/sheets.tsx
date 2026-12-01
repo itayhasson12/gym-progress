@@ -10,7 +10,8 @@ import { createExercise, listExercises, type SlotTarget } from './repo';
 export function ExercisePicker(props: {
   kind: WorkoutKind;
   title: string;
-  onPick: (exercise: Exercise) => void;
+  /** `created`: the exercise was just made here, not picked from the library. */
+  onPick: (exercise: Exercise, created: boolean) => void;
   onClose: () => void;
 }) {
   const exercises = useLive(() => listExercises(db), []);
@@ -24,7 +25,7 @@ export function ExercisePicker(props: {
 
   const create = () =>
     act(async () => {
-      props.onPick(await createExercise(db, { name: query, measure, bodyweight }));
+      props.onPick(await createExercise(db, { name: query, measure, bodyweight }), true);
     });
 
   return (
@@ -72,7 +73,7 @@ export function ExercisePicker(props: {
       <ul className="list picker-list">
         {matches.map((exercise) => (
           <li key={exercise.id}>
-            <button type="button" className="list-row list-button" onClick={() => props.onPick(exercise)}>
+            <button type="button" className="list-row list-button" onClick={() => props.onPick(exercise, false)}>
               <span dir="auto">{exercise.name}</span>
               <span className="list-value">
                 {exercise.measure === 'seconds' ? 'Seconds' : 'Reps'}
@@ -104,6 +105,8 @@ export function SlotEditor(props: {
   isNew: boolean;
   onSave: (target: SlotTarget, exercise: { name: string; bodyweight: boolean }) => void;
   onRemove?: () => void;
+  /** Label of the remove button; default "Remove from workout". */
+  removeLabel?: string;
   onClose: () => void;
 }) {
   const { exercise, initial } = props;
@@ -213,7 +216,7 @@ export function SlotEditor(props: {
 
       {props.onRemove && (
         <button type="button" className="button-destructive button-block" onClick={props.onRemove}>
-          Remove from workout
+          {props.removeLabel ?? 'Remove from workout'}
         </button>
       )}
     </Sheet>

@@ -9,11 +9,16 @@ import { addDays, isoDateOf, jerusalemTime } from '../lib/week';
 import {
   addWorkout,
   archiveWorkout,
+  canDeleteProgram,
+  canDeleteWorkout,
   closeStaleSessions,
   createProgram,
+  deleteProgram,
+  deleteWorkout,
   DEFAULT_REST_SEC,
   getActiveProgram,
   getOpenSession,
+  listPrograms,
   listWorkouts,
   loadWorkoutView,
   moveWorkout,
@@ -78,6 +83,13 @@ function ProgramView({ kind, program }: { kind: WorkoutKind; program: Program })
     [program.id],
   );
   const archived = useLive(() => listWorkouts(db, program.id, 'archived'), [program.id]);
+  // What was never started, and so can be deleted instead of archived.
+  const deletable = useLive(async () => {
+    const all = await db.workouts.where('programId').equals(program.id).toArray();
+    const ids = new Set<Id>();
+    for (const w of all) if (await canDeleteWorkout(db, w.id)) ids.add(w.id);
+    return { workouts: ids, program: await canDeleteProgram(db, program.id) };
+  }, [program.id]);
   const open = useLive(() => getOpenSession(db, kind), [kind]);
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState<Id | null>(null);
@@ -134,9 +146,11 @@ function ProgramView({ kind, program }: { kind: WorkoutKind; program: Program })
           kind={kind}
           workouts={workouts}
           archived={archived ?? []}
+          deletable={deletable?.workouts ?? new Set()}
           onAdd={() => setSheet('add-workout')}
           onRename={() => setSheet('rename')}
           onNewProgram={() => setSheet('new-program')}
+          onDeleteProgram={deletable?.program ? () => confirmDeleteProgram(program) : undefined}
         />
       ) : (
         <div className="cards">
@@ -321,11 +335,15 @@ function EditList(props: {
   kind: WorkoutKind;
   workouts: WorkoutView[];
   archived: { id: Id; name: string }[];
+  /** Workouts never started: these get Delete instead of Archive. */
+  deletable: Set<Id>;
   onAdd: () => void;
   onRename: () => void;
   onNewProgram: () => void;
+  /** Only when no workout of the program was ever started. */
+  onDeleteProgram?: () => void;
 }) {
-  const { workouts, archived } = props;
+  const { workouts, archived, deletable } = props;
   return (
     <>
       <h2 className="section-title">Workouts</h2>
@@ -354,17 +372,27 @@ function EditList(props: {
               >
                 ↓
               </button>
-              <button
-                type="button"
-                className="button-plain destructive-text"
-                onClick={() => {
-                  if (window.confirm(`Archive ${workout.name}? Its history is kept and you can restore it.`)) {
-                    act(archiveWorkout(db, workout.id));
-                  }
-                }}
-              >
-                Archive
-              </button>
+              {deletable.has(workout.id) ? (
+                <button
+                  type="button"
+                  className="button-plain destructive-text"
+                  onClick={() => confirmDeleteWorkout(workout)}
+                >
+                  Delete
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="button-plain destructive-text"
+                  onClick={() => {
+                    if (window.confirm(`Archive ${workout.name}? Its history is kept and you can restore it.`)) {
+                      act(archiveWorkout(db, workout.id));
+                    }
+                  }}
+                >
+                  Archive
+                </button>
+              )}
             </span>
           </li>
         ))}
@@ -382,9 +410,20 @@ function EditList(props: {
             {archived.map((w) => (
               <li key={w.id} className="list-row">
                 <span dir="auto">{w.name}</span>
-                <button type="button" className="button-plain row-button" onClick={() => act(restoreWorkout(db, w.id))}>
-                  Restore
-                </button>
+                <span className="edit-row-buttons">
+                  {deletable.has(w.id) && (
+                    <button
+                      type="button"
+                      className="button-plain row-button destructive-text"
+                      onClick={() => confirmDeleteWorkout(w)}
+                    >
+                      Delete
+                    </button>
+                  )}
+                  <button type="button" className="button-plain row-button" onClick={() => act(restoreWorkout(db, w.id))}>
+                    Restore
+                  </button>
+                </span>
               </li>
             ))}
           </ul>
@@ -403,12 +442,47 @@ function EditList(props: {
             Start new program…
           </button>
         </li>
+        {props.onDeleteProgram && (
+          <li className="list-row">
+            <button type="button" className="button-plain list-action destructive-text" onClick={props.onDeleteProgram}>
+              Delete program…
+            </button>
+          </li>
+        )}
       </ul>
       <p className="section-footer">
-        A new program starts as a copy of this one. This one is archived, and its history stays.
+        A new program starts as a copy of this one. This one is archived, and its history stays. Delete appears
+        only for things that were never logged, e.g. added by mistake.
       </p>
     </>
   );
+}
+
+function confirmDeleteWorkout(workout: { id: Id; name: string }) {
+  if (window.confirm(`Delete ${workout.name}? It was never started, so no history is lost. This can't be undone.`)) {
+    act(deleteWorkout(db, workout.id));
+  }
+}
+
+/**
+ * Asks, then deletes a program none of whose workouts was ever started. For
+ * the active one, the previous program (if any) becomes active again.
+ */
+export function confirmDeleteProgram(program: Program, after?: () => void) {
+  act(async () => {
+    const previous = program.active
+      ? (await listPrograms(db, program.kind))
+          .filter((p) => !p.active && p.archivedAt !== undefined)
+          .sort((a, b) => b.archivedAt! - a.archivedAt!)[0]
+      : undefined;
+    const text =
+      `Delete the program ${program.name}? None of its workouts was ever started, so no history is lost.` +
+      (previous ? ` ${previous.name} becomes the active program again.` : '') +
+      " This can't be undone.";
+    if (!window.confirm(text)) return;
+    await deleteProgram(db, program.id);
+    after?.();
+  });
 }
 
 /** Pick the workout and day of a session done earlier, e.g. in the weeks before the app. */
