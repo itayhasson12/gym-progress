@@ -4,7 +4,7 @@
 
 Replace a weekly notes-app routine (copy last week's note, edit it) with an app
 that keeps the full history: workouts, weights, body weight, progress photos,
-later runs, stretches and stats.
+runs, stretches and stats.
 
 ## Tabs
 
@@ -280,6 +280,6 @@ meta:             key, value   (lastBackupAt, sideSwitchSec, ...)
 4. Body weight + photos.
 5. Weekly view.
 6. Stretches (guided timer, per-side, starter routine, monthly flexibility check).
-   Runs was postponed to a later phase.
+   Runs was postponed to Phase 8.
 7. Stats page.
 8. Runs (manual entry; in the weekly view and stats).
