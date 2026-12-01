@@ -29,7 +29,7 @@ export type ExerciseChange =
   | { type: 'new' }
   | { type: 'same'; since: IsoDate }
   | { type: 'weight'; deltaKg: number; since: IsoDate }
-  /** Same top weight; more or fewer reps (or seconds) over all sets. */
+  /** Same top weight; more or fewer reps (or seconds) over all sets, or best cm. */
   | { type: 'amount'; delta: number; since: IsoDate };
 
 export interface WeekExercise {
@@ -84,9 +84,16 @@ interface Performance {
   amount: number;
 }
 
-/** Heaviest set (bodyweight or added load as 0 / ±kg), then total reps or seconds. */
+/**
+ * Heaviest set (bodyweight or added load as 0 / ±kg), then total reps or
+ * seconds. A cm measurement (flexibility check) counts its best value, not a sum.
+ */
 function performanceOf(sets: SetLog[], measure: Measure): { top: number; amount: number } {
   const top = Math.max(...sets.map((s) => s.weightKg ?? 0));
+  if (measure === 'cm') {
+    const values = sets.map((s) => s.cm).filter((cm): cm is number => cm !== undefined);
+    return { top, amount: values.length > 0 ? Math.max(...values) : 0 };
+  }
   const amount = sets.reduce((sum, s) => sum + ((measure === 'seconds' ? s.seconds : s.reps) ?? 0), 0);
   return { top, amount };
 }

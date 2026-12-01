@@ -16,8 +16,10 @@ export function ExercisePicker(props: {
 }) {
   const exercises = useLive(() => listExercises(db), []);
   const [query, setQuery] = useState('');
-  const [measure, setMeasure] = useState<Measure>('reps');
+  const stretches = props.kind === 'stretches';
+  const [measure, setMeasure] = useState<Measure>(stretches ? 'seconds' : 'reps');
   const [bodyweight, setBodyweight] = useState(props.kind === 'abs');
+  const [perSide, setPerSide] = useState(stretches);
 
   const q = query.trim().toLocaleLowerCase();
   const matches = (exercises ?? []).filter((e) => e.name.toLocaleLowerCase().includes(q));
@@ -25,7 +27,10 @@ export function ExercisePicker(props: {
 
   const create = () =>
     act(async () => {
-      props.onPick(await createExercise(db, { name: query, measure, bodyweight }), true);
+      props.onPick(
+        await createExercise(db, { name: query, measure, bodyweight: stretches ? false : bodyweight, perSide }),
+        true,
+      );
     });
 
   return (
@@ -47,7 +52,7 @@ export function ExercisePicker(props: {
             New exercise: <bdi>{query.trim()}</bdi>
           </p>
           <div className="segmented" role="radiogroup" aria-label="Measured in">
-            {(['reps', 'seconds'] as const).map((m) => (
+            {(stretches ? (['seconds', 'reps', 'cm'] as const) : (['reps', 'seconds'] as const)).map((m) => (
               <button
                 key={m}
                 type="button"
@@ -56,13 +61,22 @@ export function ExercisePicker(props: {
                 className="segment"
                 onClick={() => setMeasure(m)}
               >
-                {m === 'reps' ? 'Reps' : 'Seconds'}
+                {MEASURE_NAMES[m]}
               </button>
             ))}
           </div>
+          {stretches && measure === 'cm' && (
+            <p className="sheet-text">A flexibility measurement, e.g. toe touch. Bigger = better.</p>
+          )}
+          {!stretches && (
+            <label className="check-row">
+              <input type="checkbox" checked={bodyweight} onChange={(e) => setBodyweight(e.target.checked)} />
+              Bodyweight exercise (weight = added load)
+            </label>
+          )}
           <label className="check-row">
-            <input type="checkbox" checked={bodyweight} onChange={(e) => setBodyweight(e.target.checked)} />
-            Bodyweight exercise (weight = added load)
+            <input type="checkbox" checked={perSide} onChange={(e) => setPerSide(e.target.checked)} />
+            Per side (left and right logged separately)
           </label>
           <button type="button" className="button-primary button-block" onClick={create}>
             Create
@@ -76,7 +90,8 @@ export function ExercisePicker(props: {
             <button type="button" className="list-row list-button" onClick={() => props.onPick(exercise, false)}>
               <span dir="auto">{exercise.name}</span>
               <span className="list-value">
-                {exercise.measure === 'seconds' ? 'Seconds' : 'Reps'}
+                {MEASURE_NAMES[exercise.measure]}
+                {exercise.perSide ? ' · per side' : ''}
                 {exercise.bodyweight ? ' · BW' : ''}
               </span>
             </button>
@@ -90,20 +105,33 @@ export function ExercisePicker(props: {
   );
 }
 
+const MEASURE_NAMES: Record<Measure, string> = { reps: 'Reps', seconds: 'Seconds', cm: 'cm' };
+
 export function defaultTarget(kind: WorkoutKind, measure: Measure): SlotTarget {
+  if (measure === 'cm') return { targetSets: 1, note: '' };
+  // Stretches (docs/spec.md): 2 × 50s per side, no rest timer.
+  if (kind === 'stretches' && measure === 'seconds') return { targetSets: 2, targetSeconds: 50, note: '' };
+  if (kind === 'stretches') return { targetSets: 2, repMin: 10, repMax: 10, note: '' };
   if (measure === 'seconds') return { targetSets: 3, targetSeconds: 30, restSec: 60, note: '' };
   if (kind === 'abs') return { targetSets: 3, repMin: 12, repMax: 15, restSec: 60, note: '' };
   return { targetSets: 3, repMin: 8, repMax: 12, restSec: 90, note: '' };
+}
+
+export interface ExerciseChanges {
+  name: string;
+  bodyweight: boolean;
+  perSide: boolean;
 }
 
 const numText = (n: number | undefined) => (n === undefined ? '' : formatNumber(n));
 
 /** Edit one exercise slot of a template: target, rest, note, and the exercise itself. */
 export function SlotEditor(props: {
+  kind: WorkoutKind;
   exercise: Exercise;
   initial: SlotTarget;
   isNew: boolean;
-  onSave: (target: SlotTarget, exercise: { name: string; bodyweight: boolean }) => void;
+  onSave: (target: SlotTarget, exercise: ExerciseChanges) => void;
   onRemove?: () => void;
   /** Label of the remove button; default "Remove from workout". */
   removeLabel?: string;
@@ -112,6 +140,8 @@ export function SlotEditor(props: {
   const { exercise, initial } = props;
   const [name, setName] = useState(exercise.name);
   const [bodyweight, setBodyweight] = useState(exercise.bodyweight ?? false);
+  const [perSide, setPerSide] = useState(exercise.perSide);
+  const stretches = props.kind === 'stretches';
   const [sets, setSets] = useState(numText(initial.targetSets));
   const [repMin, setRepMin] = useState(numText(initial.repMin));
   const [repMax, setRepMax] = useState(numText(initial.repMax));
@@ -126,7 +156,7 @@ export function SlotEditor(props: {
     targetSets === undefined ||
     targetSets < 1 ||
     !Number.isInteger(targetSets) ||
-    Number.isNaN(restSec);
+    (!stretches && Number.isNaN(restSec));
 
   const save = () => {
     const whole = (t: string) => {
@@ -141,11 +171,13 @@ export function SlotEditor(props: {
         targetSets: targetSets!,
         ...(exercise.measure === 'seconds'
           ? { targetSeconds: whole(seconds) }
-          : { repMin: min ?? max, repMax: max ?? min }),
-        restSec,
+          : exercise.measure === 'cm'
+            ? {}
+            : { repMin: min ?? max, repMax: max ?? min }),
+        restSec: stretches ? undefined : restSec,
         note: note.trim(),
       },
-      { name: name.trim(), bodyweight },
+      { name: name.trim(), bodyweight, perSide },
     );
   };
 
@@ -160,17 +192,23 @@ export function SlotEditor(props: {
       <Field label="Exercise" hint="Renaming changes it everywhere from now on. Past sessions keep the old name.">
         <input className="text-field" dir="auto" value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
+      {!stretches && (
+        <label className="check-row">
+          <input type="checkbox" checked={bodyweight} onChange={(e) => setBodyweight(e.target.checked)} />
+          Bodyweight exercise (weight = added load)
+        </label>
+      )}
       <label className="check-row">
-        <input type="checkbox" checked={bodyweight} onChange={(e) => setBodyweight(e.target.checked)} />
-        Bodyweight exercise (weight = added load)
+        <input type="checkbox" checked={perSide} onChange={(e) => setPerSide(e.target.checked)} />
+        Per side (left and right logged separately)
       </label>
 
       <div className="field-grid">
         <Field label="Sets">
           <input className="text-field" inputMode="numeric" value={sets} onChange={(e) => setSets(e.target.value)} />
         </Field>
-        {exercise.measure === 'seconds' ? (
-          <Field label="Seconds per set">
+        {exercise.measure === 'cm' ? null : exercise.measure === 'seconds' ? (
+          <Field label={perSide ? 'Seconds per side' : 'Seconds per set'}>
             <input
               className="text-field"
               inputMode="numeric"
@@ -200,15 +238,17 @@ export function SlotEditor(props: {
         )}
       </div>
 
-      <Field label="Rest" hint="e.g. 90, 1:30 or 3:00. Empty = 1:30.">
-        <input
-          className={`text-field${Number.isNaN(restSec) ? ' field-invalid' : ''}`}
-          inputMode="text"
-          placeholder="1:30"
-          value={rest}
-          onChange={(e) => setRest(e.target.value)}
-        />
-      </Field>
+      {!stretches && (
+        <Field label="Rest" hint="e.g. 90, 1:30 or 3:00. Empty = 1:30.">
+          <input
+            className={`text-field${Number.isNaN(restSec) ? ' field-invalid' : ''}`}
+            inputMode="text"
+            placeholder="1:30"
+            value={rest}
+            onChange={(e) => setRest(e.target.value)}
+          />
+        </Field>
+      )}
 
       <Field label="Exercise note" hint="Stays with this exercise until you change it.">
         <textarea className="text-field" dir="auto" rows={3} value={note} onChange={(e) => setNote(e.target.value)} />

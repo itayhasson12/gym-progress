@@ -33,6 +33,20 @@ export function AbsIcon(props: IconProps) {
   );
 }
 
+/** A figure in a side lunge, arm reaching over: a stretch. */
+export function StretchIcon(props: IconProps) {
+  return (
+    <Svg fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <circle cx="13" cy="4.5" r="2.2" fill="currentColor" stroke="none" />
+      <path d="M12.5 8 11 14" />
+      <path d="M11 14 5 20.5" />
+      <path d="M11 14l6.5 2.5 1.5 4" />
+      <path d="M12.2 9.5 19.5 5" />
+      <path d="M12 10 7 12" />
+    </Svg>
+  );
+}
+
 export function ProgressIcon(props: IconProps) {
   return (
     <Svg fill="currentColor" {...props}>

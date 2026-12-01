@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { ChevronLeftIcon } from '../components/Icons';
 import { db } from '../db/db';
 import type { IsoDate, WorkoutKind } from '../db/types';
-import { formatDay, formatDelta, formatDuration, formatNumber, summarizeSets } from '../lib/format';
+import { formatDate, formatDay, formatDelta, formatDuration, formatNumber, summarizeSets } from '../lib/format';
+import { flexibilityCheckStatus } from '../workouts/stretches';
 import { useLive } from '../lib/useLive';
 import { addDays, jerusalemTime, weekStartDate } from '../lib/week';
 import { PhotoGrid, PhotoThumb } from './PhotoGrid';
@@ -65,6 +66,7 @@ export function formatChange(change: ExerciseChange, measure: WeekExercise['meas
     case 'weight':
       return `${formatDelta(change.deltaKg)} kg`;
     case 'amount': {
+      if (measure === 'cm') return `${formatDelta(change.delta)} cm`;
       if (measure === 'seconds') {
         const sign = change.delta > 0 ? '+' : '−';
         return `${sign}${formatDuration(Math.abs(change.delta))}`;
@@ -89,6 +91,7 @@ export function WeeksSection() {
   return (
     <>
       <h2 className="section-title">Weeks</h2>
+      <CheckReminder />
       {weeks.length === 0 ? (
         <p className="section-footer">Each week (Sunday to Saturday) gets a summary here once you log a workout, a body weight or a photo.</p>
       ) : (
@@ -104,6 +107,23 @@ export function WeeksSection() {
         </div>
       )}
     </>
+  );
+}
+
+/** The monthly flexibility check, when the last one is 4 weeks old or more. */
+function CheckReminder() {
+  const status = useLive(() => flexibilityCheckStatus(db), []);
+  if (!status?.due) return null;
+  return (
+    <a className="resume-banner check-banner" href="#/stretches">
+      <span>
+        <span className="resume-banner-title">Flexibility check due</span>
+        <span className="resume-banner-name">
+          {status.last === null ? 'Not done yet' : `Last one ${formatDate(status.last)}`}
+        </span>
+      </span>
+      <span className="resume-banner-action">Stretches</span>
+    </a>
   );
 }
 

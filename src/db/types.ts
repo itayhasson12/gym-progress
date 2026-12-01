@@ -10,7 +10,8 @@ export type EpochMs = number;
 export type IsoDate = string;
 
 export type WorkoutKind = 'weights' | 'abs' | 'stretches';
-export type Measure = 'reps' | 'seconds';
+/** 'cm' = a flexibility measurement (Phase 6 monthly check); bigger is better. */
+export type Measure = 'reps' | 'seconds' | 'cm';
 export type Side = 'L' | 'R';
 
 /** Groups the workouts of one kind. At most one active program per kind. */
@@ -119,7 +120,15 @@ export interface SetLog {
   weightKg: number | null;
   reps?: number;
   seconds?: number;
-  /** null = not a per-side exercise. */
+  /**
+   * For 'cm' exercises (flexibility check), can be negative (e.g. toe touch
+   * short of the toes). Added in Phase 6, not indexed.
+   */
+  cm?: number;
+  /**
+   * null = not a per-side exercise. A per-side exercise has one row per side
+   * per set, L then R, numbered on by setIndex (L1 = 0, R1 = 1, L2 = 2, ...).
+   */
   side: Side | null;
   /**
    * When the set was ticked done. Only matters while a session is in progress:

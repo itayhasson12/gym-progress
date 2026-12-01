@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { BackupBanner } from './backup/BackupBanner';
-import { AbsIcon, DumbbellIcon, ProgressIcon } from './components/Icons';
+import { AbsIcon, DumbbellIcon, ProgressIcon, StretchIcon } from './components/Icons';
 import { UpdateBanner } from './components/UpdateBanner';
 import type { Id, WorkoutKind } from './db/types';
 import { CompareScreen, PhotoScreen } from './progress/PhotoScreens';
 import { ProgressScreen } from './progress/ProgressScreen';
 import { WeekScreen } from './progress/WeekScreens';
 import { Settings } from './screens/Settings';
+import { GuidedScreen } from './workouts/GuidedScreen';
 import { ArchivedProgramScreen, ProgramsScreen } from './workouts/ProgramsScreen';
 import { SessionScreen } from './workouts/SessionScreen';
 import { WorkoutEditor } from './workouts/WorkoutEditor';
@@ -18,26 +19,29 @@ type Route =
   | { screen: 'program'; kind: WorkoutKind; id: Id }
   | { screen: 'workout'; kind: WorkoutKind; id: Id }
   | { screen: 'session'; kind: WorkoutKind; id: Id }
+  | { screen: 'guided'; kind: 'stretches'; id: Id }
   | { screen: 'progress' }
   | { screen: 'photo'; id: Id }
   | { screen: 'week'; start: string }
   | { screen: 'compare'; id?: Id }
   | { screen: 'settings' };
 
-// Stretches and Runs get their tabs when they're built (Phase 6).
+// Runs gets its tab when it's built (postponed from Phase 6).
 const TABS = [
   { tab: 'weights', label: 'Weights', Icon: DumbbellIcon },
   { tab: 'abs', label: 'Abs', Icon: AbsIcon },
+  { tab: 'stretches', label: 'Stretches', Icon: StretchIcon },
   { tab: 'progress', label: 'Progress', Icon: ProgressIcon },
 ] as const;
 type Tab = (typeof TABS)[number]['tab'];
 
-const KINDS: readonly WorkoutKind[] = ['weights', 'abs'];
+const KINDS: readonly WorkoutKind[] = ['weights', 'abs', 'stretches'];
 
 /**
  * Routes live in the URL hash, which needs no server-side routing:
  * #/weights, #/weights/session/<id>, #/abs/workout/<id>, #/weights/programs,
- * #/progress/photo/<id>, #/progress/compare/<id?>, #/progress/week/<YYYY-MM-DD>, ...
+ * #/stretches/guided/<sessionId>, #/progress/photo/<id>, #/progress/compare/<id?>,
+ * #/progress/week/<YYYY-MM-DD>, ...
  */
 function readRoute(): Route {
   const [first, second, third] = window.location.hash.replace(/^#\/?/, '').split('/');
@@ -50,6 +54,9 @@ function readRoute(): Route {
   if (first === 'settings') return { screen: 'settings' };
   const kind = KINDS.find((k) => k === first) ?? 'weights';
   if (second === 'programs') return { screen: 'programs', kind };
+  if (kind === 'stretches' && second === 'guided' && third) {
+    return { screen: 'guided', kind, id: decodeURIComponent(third) };
+  }
   if (third && (second === 'program' || second === 'workout' || second === 'session')) {
     return { screen: second, kind, id: decodeURIComponent(third) };
   }
@@ -71,7 +78,7 @@ function useHashRoute(): Route {
 
 function tabOf(route: Route): Tab {
   if (!('kind' in route)) return 'progress'; // Settings lives under Progress
-  return route.kind === 'abs' ? 'abs' : 'weights';
+  return route.kind;
 }
 
 export function App() {
@@ -109,6 +116,8 @@ function renderScreen(route: Route): ReactNode {
       return <WorkoutEditor key={route.id} kind={route.kind} workoutId={route.id} />;
     case 'session':
       return <SessionScreen key={route.id} kind={route.kind} sessionId={route.id} />;
+    case 'guided':
+      return <GuidedScreen key={route.id} sessionId={route.id} />;
     case 'progress':
       return <ProgressScreen />;
     case 'photo':

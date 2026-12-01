@@ -3,8 +3,16 @@ import { CheckIcon, ChevronLeftIcon } from '../components/Icons';
 import { Timer } from '../components/Timer';
 import { act, NumberField, navigate, Sheet } from '../components/ui';
 import { db } from '../db/db';
-import type { Id, SetLog, WorkoutKind } from '../db/types';
-import { formatDay, formatDuration, formatNumber, formatTarget, formatTime, summarizeSets } from '../lib/format';
+import type { Id, Measure, SetLog, WorkoutKind } from '../db/types';
+import {
+  amountFieldOf,
+  formatDay,
+  formatDuration,
+  formatNumber,
+  formatTarget,
+  formatTime,
+  summarizeSets,
+} from '../lib/format';
 import { setPendingRest } from '../lib/restAlerts';
 import { useLive } from '../lib/useLive';
 import {
@@ -13,6 +21,11 @@ import {
   DEFAULT_REST_SEC,
   discardSession,
   finishSession,
+  getActiveProgram,
+  getOpenSession,
+  lastSetRows,
+  listSlots,
+  listWorkouts,
   loadSessionView,
   placeholderFor,
   removeFromSession,
@@ -20,6 +33,8 @@ import {
   setAmount,
   setSessionNote,
   setWeight,
+  sideOrdinal,
+  startSession,
   swapTodayOnly,
   tickSet,
   untickSet,
@@ -119,6 +134,59 @@ function FinishedSession({ kind, view }: { kind: WorkoutKind; view: SessionView 
         </>
       )}
       {kind === 'weights' && <SessionPhotos sessionId={session.id} />}
+      {kind === 'weights' && session.loggedAt === undefined && <StartStretches finishedAt={session.finishedAt!} />}
+    </>
+  );
+}
+
+/** "Start stretches" shows on a weights session's summary for this long after it finished. */
+const START_STRETCHES_WITHIN_MS = 3 * 60 * 60 * 1000;
+
+/** After lifting: start the active Stretches workout right away. */
+function StartStretches({ finishedAt }: { finishedAt: number }) {
+  const data = useLive(async () => {
+    const program = await getActiveProgram(db, 'stretches');
+    if (!program) return null;
+    const workouts = [];
+    for (const w of await listWorkouts(db, program.id)) {
+      const slots = await listSlots(db, w.id);
+      const exercises = await db.exercises.bulkGet(slots.map((s) => s.exerciseId));
+      // The monthly check (measured in cm) isn't a post-lift stretch.
+      if (exercises.some((e) => e?.measure === 'seconds')) workouts.push(w);
+    }
+    return { workouts, open: await getOpenSession(db, 'stretches') };
+  }, []);
+  if (!data || data.workouts.length === 0 || Date.now() - finishedAt > START_STRETCHES_WITHIN_MS) return null;
+  if (data.open) {
+    return (
+      <a className="button-primary button-block start-stretches" href={`#/stretches/session/${data.open.id}`}>
+        Resume stretches
+      </a>
+    );
+  }
+  return (
+    <>
+      {data.workouts.map((w) => (
+        <button
+          key={w.id}
+          type="button"
+          className="button-primary button-block start-stretches"
+          onClick={() =>
+            act(async () => {
+              const session = await startSession(db, w.id);
+              navigate(`#/stretches/guided/${session.id}`);
+            })
+          }
+        >
+          Start stretches
+          {data.workouts.length > 1 && (
+            <>
+              {' · '}
+              <bdi>{w.name}</bdi>
+            </>
+          )}
+        </button>
+      ))}
     </>
   );
 }
@@ -159,8 +227,8 @@ function OpenSession({ kind, view }: { kind: WorkoutKind; view: SessionView }) {
   // The rest countdown follows the most recently ticked set. It's derived from
   // the stored tick time, so it survives leaving the screen or a relaunch.
   let rest: { key: string; endsAt: number; durationMs: number; label: string; exercise: string } | null = null;
-  // A past session logged later has no rest timer.
-  for (const ex of past ? [] : view.exercises) {
+  // A past session logged later has no rest timer, and stretches have none.
+  for (const ex of past || kind === 'stretches' ? [] : view.exercises) {
     for (const set of ex.sets) {
       if (set.doneAt === undefined) continue;
       if (rest && set.doneAt <= rest.endsAt - rest.durationMs) continue;
@@ -194,6 +262,7 @@ function OpenSession({ kind, view }: { kind: WorkoutKind; view: SessionView }) {
 
   const allSets = view.exercises.flatMap((ex) => ex.sets);
   const doneCount = allSets.filter((s) => s.doneAt !== undefined).length;
+  const canGuide = kind === 'stretches' && !past && doneCount < allSets.length;
 
   const finish = () => {
     const undone = allSets.length - doneCount;
@@ -230,10 +299,17 @@ function OpenSession({ kind, view }: { kind: WorkoutKind; view: SessionView }) {
         {doneCount === 1 ? 'set' : 'sets'} done
       </p>
 
+      {canGuide && (
+        <a className="button-primary button-block start-guided" href={`#/stretches/guided/${session.id}`}>
+          {doneCount > 0 ? 'Continue guided' : 'Start guided'}
+        </a>
+      )}
+
       <div className="cards">
         {view.exercises.map((ex) => (
           <ExerciseBlock
             key={ex.se.id}
+            kind={kind}
             ex={ex}
             needsAmount={needsAmount}
             onTick={(set, placeholder) =>
@@ -351,6 +427,7 @@ function OpenSession({ kind, view }: { kind: WorkoutKind; view: SessionView }) {
 }
 
 function ExerciseBlock(props: {
+  kind: WorkoutKind;
   ex: SessionExerciseView;
   needsAmount: Id | null;
   onTick: (set: SetLog, placeholder: SetLog | undefined) => void;
@@ -361,6 +438,10 @@ function ExerciseBlock(props: {
   const { se, exercise, sets, previous } = props.ex;
   const measure = exercise?.measure ?? 'reps';
   const bodyweight = exercise?.bodyweight ?? false;
+  // Stretches and measurements have no weight column.
+  const showWeight = props.kind !== 'stretches' && measure !== 'cm';
+  const target = formatTarget(se, measure, sets.some((s) => s.side !== null));
+  const lastRows = lastSetRows(sets);
 
   return (
     <section className="card exercise-block">
@@ -373,10 +454,12 @@ function ExerciseBlock(props: {
         </button>
       </div>
       <div className="exercise-meta">
-        {formatTarget(se, measure) && <span>{formatTarget(se, measure)}</span>}
-        <button type="button" className="chip" onClick={props.onEditRest}>
-          Rest {formatDuration(se.restSec ?? DEFAULT_REST_SEC)}
-        </button>
+        {target && <span>{target}</span>}
+        {props.kind !== 'stretches' && (
+          <button type="button" className="chip" onClick={props.onEditRest}>
+            Rest {formatDuration(se.restSec ?? DEFAULT_REST_SEC)}
+          </button>
+        )}
         {se.workoutExerciseId === null && <span className="badge">Today only</span>}
       </div>
       {se.note ? (
@@ -396,10 +479,10 @@ function ExerciseBlock(props: {
       )}
 
       <div className="set-table" role="table" aria-label={`${se.exerciseName} sets`}>
-        <div className="set-row set-head" role="row">
+        <div className={`set-row set-head${showWeight ? '' : ' no-weight'}`} role="row">
           <span role="columnheader">Set</span>
-          <span role="columnheader">{bodyweight ? '+kg' : 'kg'}</span>
-          <span role="columnheader">{measure === 'seconds' ? 'Sec' : 'Reps'}</span>
+          {showWeight && <span role="columnheader">{bodyweight ? '+kg' : 'kg'}</span>}
+          <span role="columnheader">{AMOUNT_HEADERS[measure]}</span>
           <span role="columnheader" className="visually-hidden">
             Done
           </span>
@@ -408,10 +491,11 @@ function ExerciseBlock(props: {
           <SetRow
             key={set.id}
             set={set}
-            index={i}
-            placeholder={placeholderFor(previous, i)}
+            label={set.side === null ? String(i + 1) : `${sideOrdinal(sets, i) + 1}${set.side}`}
+            placeholder={placeholderFor(previous, sideOrdinal(sets, i), set.side)}
             measure={measure}
             bodyweight={bodyweight}
+            showWeight={showWeight}
             invalid={props.needsAmount === set.id}
             onTick={props.onTick}
           />
@@ -421,7 +505,7 @@ function ExerciseBlock(props: {
         <button type="button" className="button-plain" onClick={() => act(addSet(db, se.id))}>
           + Set
         </button>
-        {sets.length > 1 && sets.at(-1)?.doneAt === undefined && (
+        {lastRows.length < sets.length && lastRows.every((s) => s.doneAt === undefined) && (
           <button type="button" className="button-plain" onClick={() => act(removeLastSet(db, se.id))}>
             − Set
           </button>
@@ -431,53 +515,70 @@ function ExerciseBlock(props: {
   );
 }
 
+const AMOUNT_HEADERS: Record<Measure, string> = { reps: 'Reps', seconds: 'Sec', cm: 'cm' };
+
 function SetRow(props: {
   set: SetLog;
-  index: number;
+  /** "1", or "1L" / "1R" per side. */
+  label: string;
   placeholder: SetLog | undefined;
-  measure: 'reps' | 'seconds';
+  measure: Measure;
   bodyweight: boolean;
+  showWeight: boolean;
   invalid: boolean;
   onTick: (set: SetLog, placeholder: SetLog | undefined) => void;
 }) {
   const { set, placeholder, measure, bodyweight } = props;
   const done = set.doneAt !== undefined;
-  const amountField = measure === 'seconds' ? 'seconds' : 'reps';
+  const amountField = amountFieldOf(measure);
   const amountPlaceholder = placeholder?.[amountField];
+  const name = `Set ${props.label}`;
 
   return (
-    <div className={`set-row${done ? ' done' : ''}`} role="row">
+    <div className={`set-row${done ? ' done' : ''}${props.showWeight ? '' : ' no-weight'}`} role="row">
       <span className="set-index" role="cell">
-        {props.index + 1}
+        {props.label}
       </span>
+      {props.showWeight && (
+        <span role="cell">
+          {bodyweight ? (
+            <LoadField set={set} placeholder={placeholder} />
+          ) : (
+            <NumberField
+              label={`${name} weight in kg`}
+              decimals
+              value={set.weightKg}
+              placeholder={placeholder?.weightKg != null ? formatNumber(placeholder.weightKg) : ''}
+              onCommit={(n) => act(setWeight(db, set.id, n ?? null))}
+            />
+          )}
+        </span>
+      )}
       <span role="cell">
-        {bodyweight ? (
-          <LoadField set={set} placeholder={placeholder} />
+        {measure === 'cm' ? (
+          <SignedField
+            label={`${name} cm`}
+            value={set.cm}
+            placeholder={amountPlaceholder}
+            invalid={props.invalid}
+            onCommit={(n) => act(setAmount(db, set.id, 'cm', n))}
+          />
         ) : (
           <NumberField
-            label={`Set ${props.index + 1} weight in kg`}
-            decimals
-            value={set.weightKg}
-            placeholder={placeholder?.weightKg != null ? formatNumber(placeholder.weightKg) : ''}
-            onCommit={(n) => act(setWeight(db, set.id, n ?? null))}
+            label={`${name} ${amountField}`}
+            value={set[amountField]}
+            placeholder={amountPlaceholder !== undefined ? String(amountPlaceholder) : ''}
+            invalid={props.invalid}
+            onCommit={(n) => act(setAmount(db, set.id, amountField, n === undefined ? undefined : Math.round(n)))}
           />
         )}
-      </span>
-      <span role="cell">
-        <NumberField
-          label={`Set ${props.index + 1} ${amountField}`}
-          value={set[amountField]}
-          placeholder={amountPlaceholder !== undefined ? String(amountPlaceholder) : ''}
-          invalid={props.invalid}
-          onCommit={(n) => act(setAmount(db, set.id, amountField, n === undefined ? undefined : Math.round(n)))}
-        />
       </span>
       <span role="cell">
         <button
           type="button"
           className="tick"
           aria-pressed={done}
-          aria-label={done ? `Untick set ${props.index + 1}` : `Tick set ${props.index + 1} done`}
+          aria-label={done ? `Untick set ${props.label}` : `Tick set ${props.label} done`}
           onClick={() => props.onTick(set, placeholder)}
         >
           <CheckIcon />
@@ -522,6 +623,50 @@ function LoadField({ set, placeholder }: { set: SetLog; placeholder: SetLog | un
         value={set.weightKg === null ? null : Math.abs(set.weightKg)}
         placeholder={placeholderKg === null ? '0' : formatNumber(Math.abs(placeholderKg))}
         onCommit={commit}
+      />
+    </span>
+  );
+}
+
+/**
+ * A measurement that can be negative (toe touch short of the toes). The iOS
+ * number pad has no minus key, so a +/− button sets the sign.
+ */
+export function SignedField(props: {
+  label: string;
+  value: number | undefined;
+  placeholder: number | undefined;
+  invalid?: boolean;
+  onCommit: (value: number | undefined) => void;
+}) {
+  const { value, placeholder } = props;
+  const [negative, setNegative] = useState(
+    value !== undefined ? value < 0 : placeholder !== undefined && placeholder < 0,
+  );
+  useEffect(() => {
+    if (value !== undefined && value !== 0) setNegative(value < 0);
+  }, [value]);
+
+  return (
+    <span className="load-field">
+      <button
+        type="button"
+        className="load-sign"
+        aria-label={negative ? 'Minus. Tap for plus' : 'Plus. Tap for minus'}
+        onClick={() => {
+          setNegative(!negative);
+          if (value !== undefined && value !== 0) props.onCommit(-value);
+        }}
+      >
+        {negative ? '−' : '+'}
+      </button>
+      <NumberField
+        label={props.label}
+        decimals
+        invalid={props.invalid}
+        value={value === undefined ? undefined : Math.abs(value)}
+        placeholder={placeholder === undefined ? '' : formatNumber(Math.abs(placeholder))}
+        onCommit={(abs) => props.onCommit(abs === undefined ? undefined : negative ? -Math.abs(abs) : Math.abs(abs))}
       />
     </span>
   );

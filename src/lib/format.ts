@@ -102,11 +102,28 @@ export interface TargetLike {
   targetSeconds?: number;
 }
 
-/** "3 × 5–8", "3 × 8", "3 × 45s", "3 sets" */
-export function formatTarget(t: TargetLike, measure: Measure): string {
+/** The SetLog field a measure is logged in. */
+export function amountFieldOf(measure: Measure): 'reps' | 'seconds' | 'cm' {
+  return measure;
+}
+
+/** 8 → "8 cm", -3.5 → "−3.5 cm" */
+export function formatCm(cm: number): string {
+  return cm < 0 ? `−${formatNumber(-cm)} cm` : `${formatNumber(cm)} cm`;
+}
+
+/** "3 × 5–8", "3 × 8", "3 × 45s", "3 sets"; per side: "2 × 50s / side" */
+export function formatTarget(t: TargetLike, measure: Measure, perSide = false): string {
+  const text = formatTargetOnly(t, measure);
+  return perSide && text ? `${text} / side` : text;
+}
+
+function formatTargetOnly(t: TargetLike, measure: Measure): string {
   const sets = t.targetSets;
   let amount = '';
-  if (measure === 'seconds') {
+  if (measure === 'cm') {
+    // A measurement: no target amount.
+  } else if (measure === 'seconds') {
     if (t.targetSeconds) amount = formatDuration(t.targetSeconds);
   } else if (t.repMin !== undefined && t.repMax !== undefined && t.repMax !== t.repMin) {
     amount = `${t.repMin}–${t.repMax}`;
@@ -118,7 +135,8 @@ export function formatTarget(t: TargetLike, measure: Measure): string {
   return amount;
 }
 
-function amountOf(set: Pick<SetLog, 'reps' | 'seconds'>, measure: Measure): string {
+function amountOf(set: Pick<SetLog, 'reps' | 'seconds' | 'cm'>, measure: Measure): string {
+  if (measure === 'cm') return set.cm === undefined ? '–' : formatCm(set.cm);
   if (measure === 'seconds') return set.seconds === undefined ? '–' : formatDuration(set.seconds);
   return set.reps === undefined ? '–' : String(set.reps);
 }
@@ -129,11 +147,19 @@ function amountOf(set: Pick<SetLog, 'reps' | 'seconds'>, measure: Measure): stri
  */
 export function summarizeSets(sets: SetLog[], measure: Measure, bodyweight: boolean): string {
   if (sets.length === 0) return '';
+  // Per-side exercises: "L 50s, 50s · R 45s, 50s".
+  if (sets.some((s) => s.side !== null)) {
+    const bySide = (side: 'L' | 'R') => sets.filter((s) => s.side === side).sort((a, b) => a.setIndex - b.setIndex);
+    return (['L', 'R'] as const)
+      .filter((side) => bySide(side).length > 0)
+      .map((side) => `${side} ${summarizeSets(bySide(side).map((s) => ({ ...s, side: null })), measure, bodyweight)}`)
+      .join(' · ');
+  }
   const weights = sets.map((s) => formatWeight(s.weightKg, bodyweight));
   const amounts = sets.map((s) => amountOf(s, measure));
   if (weights.every((w) => w === weights[0])) {
-    // Plain bodyweight timed holds (planks) don't need "BW —".
-    if (weights[0] === 'BW' && measure === 'seconds') return amounts.join(', ');
+    // Plain bodyweight holds (planks, stretches) and measurements don't need "BW —".
+    if (weights[0] === 'BW' && measure !== 'reps') return amounts.join(', ');
     return `${weights[0]} — ${amounts.join(', ')}`;
   }
   return sets.map((_, i) => `${weights[i]} × ${amounts[i]}`).join(', ');
