@@ -1209,3 +1209,95 @@ textarea.text-field {
   margin-top: 4px;
   text-align: center;
 }
+
+/* ------------------------------------------------------------ Phase 5: weekly view */
+
+a.backup-banner-text {
+  color: inherit;
+  text-decoration: none;
+}
+
+.week-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px var(--gutter);
+  color: var(--text);
+  text-decoration: none;
+}
+.week-card:active {
+  background: var(--fill);
+}
+.week-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.week-card-title {
+  font-weight: 600;
+}
+.week-card-workouts {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.week-card-thumbs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-top: 8px;
+}
+.week-card-thumb {
+  display: block;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--fill);
+}
+.week-card-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.week-session {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.week-exercise {
+  align-items: flex-start;
+}
+.week-exercise-main {
+  flex: 1;
+  min-width: 0;
+}
+.week-exercise-change {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  text-align: right;
+}
+.week-change {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.week-change-up {
+  color: var(--done);
+}
+.week-change-down {
+  color: var(--destructive);
+}
+.week-change-flat {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+.week-kg {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}

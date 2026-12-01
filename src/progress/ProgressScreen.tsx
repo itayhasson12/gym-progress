@@ -8,6 +8,7 @@ import { useLive } from '../lib/useLive';
 import { isoDateOf, jerusalemTime } from '../lib/week';
 import { AddPhotosButton } from './AddPhotos';
 import { PhotoGrid } from './PhotoGrid';
+import { WeeksSection } from './WeekScreens';
 import { bodyWeightInWeek, checkBodyWeight, deleteBodyWeight, listBodyWeights, listPhotos, saveBodyWeight } from './repo';
 
 const RECENT_WEIGHTS = 5;
@@ -24,6 +25,7 @@ export function ProgressScreen() {
         </a>
       </header>
       <h1 className="screen-title">Progress</h1>
+      <WeeksSection />
       <BodyWeightSection />
       <PhotosSection />
     </>
