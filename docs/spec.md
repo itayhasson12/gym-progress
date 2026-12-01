@@ -14,7 +14,7 @@ later runs, stretches and stats.
 3. **Stretches** (Phase 6 — same structure, sets measured in seconds, per side where
    relevant, run with the guided timer)
 4. **Runs** (later; postponed from Phase 6)
-5. **Progress** — weekly view, body weight, photos (MVP); stats (later)
+5. **Progress** — weekly view, body weight, photos (MVP); stats (Phase 7)
 
 Five tabs is the iOS tab bar maximum. Settings (backup, etc.) lives behind an icon in Progress.
 Weights, Abs and Stretches share one generic "workout" implementation, parameterized by `kind`.
@@ -159,6 +159,29 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
     never done before → `new`. Bodyweight: `null` counts as 0 added load.
   - Body weight: that week's entry and its change vs the previous entry.
   - Photos: in the week they were **taken** (`takenAt`), not when they were added.
+
+## Stats (Phase 7)
+
+- A **Weeks / Stats** switch at the top of Progress (`#/progress`, `#/progress/stats`).
+  Computed from the logs every time (`src/progress/stats.ts`), never stored; finished
+  sessions only. Charts use Chart.js (approved dependency, tree-shaken to line + bar),
+  in a lazily loaded chunk. Colors follow light/dark; one categorical color per kind.
+- One range for the whole page: 3M / 6M / 1Y / All (default 6M, remembered per device).
+- **Consistency**: week streak (weeks in a row with any session; an empty current week
+  doesn't break it yet), sessions this week, average per week in the range, best
+  streak; stacked bars of sessions per week by kind, empty weeks shown.
+- **Weekly volume**: Sets (stacked by kind; a per-side L + R set counts once) /
+  Weights kg (weight × reps of Weights sets with a positive load; bodyweight lifts left
+  out) / Stretch min (seconds held in Stretches, both sides).
+- **Exercise**: pick any exercise with history (grouped by kind, last done first).
+  One point per session: weighted lift → top set (heaviest, ties to more reps), with
+  an **Est. 1RM** toggle (Epley `kg × (1 + reps/30)`, a single = its weight; best set
+  of the session); bodyweight lift → added load once any set had one, else best reps;
+  seconds → longest hold; cm → best cm. Tapping a point shows the session's sets.
+  **Personal records** (all time, each links to its session): heaviest set / most added
+  load, best est. 1RM, most volume (kg × reps), most reps in a set; most reps in a set /
+  session; longest hold / most time in a session; best cm.
+- **Body weight**: line chart of the entries, latest and change over the range.
 
 ## Backup (MVP, required)
 

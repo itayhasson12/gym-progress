@@ -4,7 +4,7 @@ import { AbsIcon, DumbbellIcon, ProgressIcon, StretchIcon } from './components/I
 import { UpdateBanner } from './components/UpdateBanner';
 import type { Id, WorkoutKind } from './db/types';
 import { CompareScreen, PhotoScreen } from './progress/PhotoScreens';
-import { ProgressScreen } from './progress/ProgressScreen';
+import { ProgressScreen, type ProgressView } from './progress/ProgressScreen';
 import { WeekScreen } from './progress/WeekScreens';
 import { Settings } from './screens/Settings';
 import { GuidedScreen } from './workouts/GuidedScreen';
@@ -20,7 +20,7 @@ type Route =
   | { screen: 'workout'; kind: WorkoutKind; id: Id }
   | { screen: 'session'; kind: WorkoutKind; id: Id }
   | { screen: 'guided'; kind: 'stretches'; id: Id }
-  | { screen: 'progress' }
+  | { screen: 'progress'; view: ProgressView }
   | { screen: 'photo'; id: Id }
   | { screen: 'week'; start: string }
   | { screen: 'compare'; id?: Id }
@@ -41,7 +41,7 @@ const KINDS: readonly WorkoutKind[] = ['weights', 'abs', 'stretches'];
  * Routes live in the URL hash, which needs no server-side routing:
  * #/weights, #/weights/session/<id>, #/abs/workout/<id>, #/weights/programs,
  * #/stretches/guided/<sessionId>, #/progress/photo/<id>, #/progress/compare/<id?>,
- * #/progress/week/<YYYY-MM-DD>, ...
+ * #/progress/week/<YYYY-MM-DD>, #/progress/stats, ...
  */
 function readRoute(): Route {
   const [first, second, third] = window.location.hash.replace(/^#\/?/, '').split('/');
@@ -49,7 +49,7 @@ function readRoute(): Route {
     if (second === 'photo' && third) return { screen: 'photo', id: decodeURIComponent(third) };
     if (second === 'week' && third && /^\d{4}-\d{2}-\d{2}$/.test(third)) return { screen: 'week', start: third };
     if (second === 'compare') return { screen: 'compare', id: third ? decodeURIComponent(third) : undefined };
-    return { screen: 'progress' };
+    return { screen: 'progress', view: second === 'stats' ? 'stats' : 'weeks' };
   }
   if (first === 'settings') return { screen: 'settings' };
   const kind = KINDS.find((k) => k === first) ?? 'weights';
@@ -119,7 +119,7 @@ function renderScreen(route: Route): ReactNode {
     case 'guided':
       return <GuidedScreen key={route.id} sessionId={route.id} />;
     case 'progress':
-      return <ProgressScreen />;
+      return <ProgressScreen view={route.view} />;
     case 'photo':
       return <PhotoScreen key={route.id} photoId={route.id} />;
     case 'week':
