@@ -9,6 +9,11 @@ import {
   addTodayOnly,
   addWorkout,
   archiveSlot,
+  canDeleteProgram,
+  canDeleteWorkout,
+  deleteProgram,
+  deleteSlot,
+  deleteWorkout,
   closeStaleSessions,
   createExercise,
   createProgram,
@@ -421,5 +426,79 @@ describe('past sessions (logged later)', () => {
     await closeStaleSessions(db, now + STALE_SESSION_MS + 1);
     expect(await db.sessions.get(past.id)).toBeUndefined(); // nothing ticked: discarded
     await expect(startSession(db, workout.id, now, now + DAY)).rejects.toThrow(/future/);
+  });
+});
+
+describe('deleting things added by mistake', () => {
+  it('deletes a never-logged slot, and its exercise if nothing else uses it', async () => {
+    const { workout, bench } = await setup();
+    const typo = await createExercise(db, { name: 'Bnech', measure: 'reps', bodyweight: false });
+    const typoSlot = await addSlot(db, workout.id, typo.id, { targetSets: 3, note: '' });
+    const benchAgain = await addSlot(db, workout.id, bench.id, { targetSets: 1, note: '' });
+
+    await deleteSlot(db, typoSlot.id);
+    expect(await db.workoutExercises.get(typoSlot.id)).toBeUndefined();
+    expect(await db.exercises.get(typo.id)).toBeUndefined();
+
+    await deleteSlot(db, benchAgain.id);
+    expect(await db.exercises.get(bench.id)).toBeDefined(); // still used by the other bench slot
+  });
+
+  it('refuses to delete anything with history', async () => {
+    const { workout, bench, benchSlot } = await setup();
+    await doSession(workout, T, new Map([[bench.id, [{ weightKg: 60, reps: 5 }]]]));
+    await expect(deleteSlot(db, benchSlot.id)).rejects.toThrow(/archived/);
+    expect(await canDeleteWorkout(db, workout.id)).toBe(false);
+    await expect(deleteWorkout(db, workout.id)).rejects.toThrow(/archived/);
+    expect(await canDeleteProgram(db, workout.programId)).toBe(false);
+    await expect(deleteProgram(db, workout.programId)).rejects.toThrow(/archived/);
+    expect(await db.setLogs.count()).toBe(1);
+  });
+
+  it('counts a session in progress as history', async () => {
+    const { workout } = await setup();
+    await startSession(db, workout.id, T);
+    expect(await canDeleteWorkout(db, workout.id)).toBe(false);
+  });
+
+  it('deletes a never-started workout with its slots', async () => {
+    const { program, workout, bench } = await setup();
+    const extra = await addWorkout(db, program.id, 'Oops');
+    await addSlot(db, extra.id, bench.id, { targetSets: 3, note: '' });
+    expect(await canDeleteWorkout(db, extra.id)).toBe(true);
+    await deleteWorkout(db, extra.id);
+    expect(await db.workouts.get(extra.id)).toBeUndefined();
+    expect(await db.workoutExercises.where('workoutId').equals(extra.id).count()).toBe(0);
+    expect(await listWorkouts(db, program.id)).toEqual([workout]);
+  });
+
+  it('deleting a mistaken new program brings the previous one back, history intact', async () => {
+    const { program, workout, bench } = await setup();
+    await doSession(workout, T, new Map([[bench.id, [{ weightKg: 60, reps: 5 }]]]));
+    const mistake = await startNewProgram(db, program.id, 'Oops', T + HOUR);
+
+    const back = await deleteProgram(db, mistake.id);
+    expect(back?.id).toBe(program.id);
+    const active = await getActiveProgram(db, 'weights');
+    expect(active?.id).toBe(program.id);
+    expect(active?.archivedAt).toBeUndefined();
+    expect(await db.programs.get(mistake.id)).toBeUndefined();
+    expect(await db.setLogs.count()).toBe(1);
+    expect(await listWorkouts(db, program.id)).toHaveLength(1);
+  });
+
+  it('keeps prefill linked when a copied-from slot without history is deleted', async () => {
+    const { program, workout, bench, benchSlot } = await setup();
+    await doSession(workout, T, new Map([[bench.id, [{ weightKg: 60, reps: 5 }]]]));
+    const p2 = await startNewProgram(db, program.id, 'P2', T + HOUR); // never trained
+    const p3 = await startNewProgram(db, p2.id, 'P3', T + 2 * HOUR);
+    const [p2Workout] = await listWorkouts(db, p2.id);
+    const [p3Workout] = await listWorkouts(db, p3.id);
+    const p3Bench = (await listSlots(db, p3Workout!.id)).find((s) => s.exerciseId === bench.id)!;
+
+    await deleteWorkout(db, p2Workout!.id);
+    expect((await db.workoutExercises.get(p3Bench.id))?.clonedFromId).toBe(benchSlot.id);
+    const prev = await previousSets(db, { workoutExerciseId: p3Bench.id, exerciseId: bench.id });
+    expect(prev?.sets[0]?.weightKg).toBe(60);
   });
 });

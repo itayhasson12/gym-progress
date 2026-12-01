@@ -264,6 +264,122 @@ export async function archiveSlot(db: GymDb, id: Id): Promise<void> {
   await db.workoutExercises.update(id, { archived: true });
 }
 
+// ---------------------------------------------------------------- Deleting mistakes
+//
+// Only things that were never logged can be deleted: no session points at
+// them, so no history is lost. Everything else can only be archived.
+
+/** True if a session was ever logged from this slot (or one is in progress). */
+export async function slotHasHistory(db: GymDb, slotId: Id): Promise<boolean> {
+  return (await db.sessionExercises.where('workoutExerciseId').equals(slotId).count()) > 0;
+}
+
+/** True if a session of this workout was ever started (including one in progress). */
+async function workoutHasHistory(db: GymDb, workoutId: Id): Promise<boolean> {
+  if ((await db.sessions.where('workoutId').equals(workoutId).count()) > 0) return true;
+  const slots = await db.workoutExercises.where('workoutId').equals(workoutId).toArray();
+  for (const slot of slots) if (await slotHasHistory(db, slot.id)) return true;
+  return false;
+}
+
+export async function canDeleteWorkout(db: GymDb, workoutId: Id): Promise<boolean> {
+  return !(await workoutHasHistory(db, workoutId));
+}
+
+export async function canDeleteProgram(db: GymDb, programId: Id): Promise<boolean> {
+  const workouts = await db.workouts.where('programId').equals(programId).toArray();
+  for (const workout of workouts) if (await workoutHasHistory(db, workout.id)) return false;
+  return true;
+}
+
+/** Deletes a library exercise nothing uses anymore (no slot, no log). */
+export async function deleteExerciseIfUnused(db: GymDb, exerciseId: Id): Promise<void> {
+  await db.transaction('rw', [db.exercises, db.workoutExercises, db.sessionExercises, db.setLogs], async () => {
+    const used =
+      (await db.workoutExercises.where('exerciseId').equals(exerciseId).count()) > 0 ||
+      (await db.sessionExercises.where('exerciseId').equals(exerciseId).count()) > 0 ||
+      (await db.setLogs.where('exerciseId').equals(exerciseId).count()) > 0;
+    if (!used) await db.exercises.delete(exerciseId);
+  });
+}
+
+/**
+ * Removes slots for good. Slots copied from them by "Start new program" are
+ * pointed at what these were copied from, so prefill history stays linked.
+ */
+async function removeSlots(db: GymDb, slots: WorkoutExercise[]): Promise<void> {
+  const ids = new Set(slots.map((s) => s.id));
+  const copies = await db.workoutExercises.filter((s) => s.clonedFromId !== undefined && ids.has(s.clonedFromId)).toArray();
+  for (const copy of copies) {
+    let source = slots.find((s) => s.id === copy.clonedFromId)?.clonedFromId;
+    while (source && ids.has(source)) source = slots.find((s) => s.id === source)?.clonedFromId;
+    const next = { ...copy };
+    if (source) next.clonedFromId = source;
+    else delete next.clonedFromId;
+    await db.workoutExercises.put(next);
+  }
+  await db.workoutExercises.bulkDelete([...ids]);
+  for (const exerciseId of new Set(slots.map((s) => s.exerciseId))) await deleteExerciseIfUnused(db, exerciseId);
+}
+
+const DELETE_TABLES = (db: GymDb) => [
+  db.programs,
+  db.workouts,
+  db.exercises,
+  db.workoutExercises,
+  db.sessions,
+  db.sessionExercises,
+  db.setLogs,
+];
+
+/** Deletes an exercise slot that was never logged (and its exercise, if now unused). */
+export async function deleteSlot(db: GymDb, slotId: Id): Promise<void> {
+  await db.transaction('rw', DELETE_TABLES(db), async () => {
+    const slot = await db.workoutExercises.get(slotId);
+    if (!slot) return;
+    if (await slotHasHistory(db, slotId)) throw new Error('This exercise has logged sessions, so it can only be removed (archived).');
+    await removeSlots(db, [slot]);
+  });
+}
+
+/** Deletes a workout that was never started, with its exercise slots. */
+export async function deleteWorkout(db: GymDb, workoutId: Id): Promise<void> {
+  await db.transaction('rw', DELETE_TABLES(db), async () => {
+    if (await workoutHasHistory(db, workoutId)) throw new Error('This workout has logged sessions, so it can only be archived.');
+    await removeSlots(db, await db.workoutExercises.where('workoutId').equals(workoutId).toArray());
+    await db.workouts.delete(workoutId);
+  });
+}
+
+/**
+ * Deletes a program none of whose workouts was ever started. If it was the
+ * active one (e.g. "Start new program" by mistake), the most recently archived
+ * program of that kind becomes active again. Returns that program, if any.
+ */
+export async function deleteProgram(db: GymDb, programId: Id): Promise<Program | null> {
+  return db.transaction('rw', DELETE_TABLES(db), async () => {
+    const program = await db.programs.get(programId);
+    if (!program) return null;
+    if (!(await canDeleteProgram(db, programId))) {
+      throw new Error('This program has logged sessions, so it can only be archived.');
+    }
+    const workouts = await db.workouts.where('programId').equals(programId).toArray();
+    for (const workout of workouts) {
+      await removeSlots(db, await db.workoutExercises.where('workoutId').equals(workout.id).toArray());
+    }
+    await db.workouts.bulkDelete(workouts.map((w) => w.id));
+    await db.programs.delete(programId);
+    if (!program.active) return null;
+    const previous = (await db.programs.where('kind').equals(program.kind).toArray())
+      .filter((p) => !p.active && p.archivedAt !== undefined)
+      .sort((a, b) => b.archivedAt! - a.archivedAt!)[0];
+    if (!previous) return null;
+    const { archivedAt: _, ...reactivated } = previous;
+    await db.programs.put({ ...reactivated, active: true });
+    return { ...reactivated, active: true };
+  });
+}
+
 function withoutUndefined<T extends object>(row: T): T {
   return Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined)) as T;
 }

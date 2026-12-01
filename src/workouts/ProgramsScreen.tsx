@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { ChevronLeftIcon } from '../components/Icons';
+import { navigate } from '../components/ui';
 import { db } from '../db/db';
 import type { Id, WorkoutKind } from '../db/types';
 import { formatDay } from '../lib/format';
 import { useLive } from '../lib/useLive';
-import { listPrograms, listWorkouts, loadWorkoutView } from './repo';
-import { KIND_TITLES, WorkoutCard } from './WorkoutsScreen';
+import { canDeleteProgram, listPrograms, listWorkouts, loadWorkoutView } from './repo';
+import { confirmDeleteProgram, KIND_TITLES, WorkoutCard } from './WorkoutsScreen';
 
 /** All programs of a kind: the active one and the archived ones. */
 export function ProgramsScreen({ kind }: { kind: WorkoutKind }) {
@@ -51,7 +52,7 @@ export function ArchivedProgramScreen({ kind, programId }: { kind: WorkoutKind; 
     const program = await db.programs.get(programId);
     if (!program) return null;
     const workouts = await Promise.all((await listWorkouts(db, programId)).map((w) => loadWorkoutView(db, w)));
-    return { program, workouts };
+    return { program, workouts, deletable: await canDeleteProgram(db, programId) };
   }, [programId]);
   const [expanded, setExpanded] = useState<Id | null>(null);
 
@@ -85,6 +86,15 @@ export function ArchivedProgramScreen({ kind, programId }: { kind: WorkoutKind; 
               />
             ))}
           </div>
+          {data.deletable && (
+            <button
+              type="button"
+              className="button-destructive button-block archive-workout"
+              onClick={() => confirmDeleteProgram(data.program, () => navigate(`#/${kind}/programs`))}
+            >
+              Delete program
+            </button>
+          )}
         </>
       )}
     </>
