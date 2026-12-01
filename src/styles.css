@@ -17,6 +17,10 @@
   --destructive: #dc2626;
   --timer-final: #c2410c;
   --timer-go: #15803d;
+  /* Chart series per workout kind (categorical slots 1-3, validated for CVD in both modes). */
+  --series-weights: #2a78d6;
+  --series-abs: #eb6834;
+  --series-stretches: #1baf7a;
 
   --tabbar-height: 50px;
   --gutter: 16px;
@@ -47,6 +51,9 @@
     --destructive: #f87171;
     --timer-final: #ea580c;
     --timer-go: #16a34a;
+    --series-weights: #3987e5;
+    --series-abs: #d95926;
+    --series-stretches: #199e70;
   }
 }
 
@@ -1517,4 +1524,119 @@ a.backup-banner-text {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+/* Stats (Progress → Stats) */
+a.segment {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  text-decoration: none;
+}
+.segmented-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+.progress-switch {
+  margin-bottom: 4px;
+}
+.stats-range {
+  margin-top: 16px;
+}
+.stats-range .chip {
+  min-width: 52px;
+}
+.stats-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px var(--gutter);
+}
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.stat-tile {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--fill);
+}
+.stat-tile-value {
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.stat-tile-label {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.chart {
+  position: relative;
+  width: 100%;
+}
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.chart-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.chart-swatch-weights {
+  background: var(--series-weights);
+}
+.chart-swatch-abs {
+  background: var(--series-abs);
+}
+.chart-swatch-stretches {
+  background: var(--series-stretches);
+}
+.stats-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.stats-select {
+  width: 100%;
+  background: var(--fill);
+  font-weight: 600;
+}
+.stats-headline {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.stats-headline-title {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.stats-headline-value {
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pr-row {
+  display: grid;
+  padding: 10px var(--gutter);
+  grid-template-columns: 1fr auto;
+  column-gap: 12px;
+  align-items: baseline;
+}
+.pr-row-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.pr-row-date {
+  grid-column: 1 / -1;
 }

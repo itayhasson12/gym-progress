@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { GearIcon } from '../components/Icons';
 import { act, Field, Sheet } from '../components/ui';
 import { db } from '../db/db';
@@ -13,10 +13,14 @@ import { bodyWeightInWeek, checkBodyWeight, deleteBodyWeight, listBodyWeights, l
 
 const RECENT_WEIGHTS = 5;
 
+const StatsSection = lazy(() => import('./StatsSection'));
+
+export type ProgressView = 'weeks' | 'stats';
+
 /** A calendar date shown like a moment: noon that day. */
 const dayOf = (date: IsoDate) => formatDate(jerusalemTime(date, 12));
 
-export function ProgressScreen() {
+export function ProgressScreen(props: { view: ProgressView }) {
   return (
     <>
       <header className="screen-header screen-header-end">
@@ -25,9 +29,30 @@ export function ProgressScreen() {
         </a>
       </header>
       <h1 className="screen-title">Progress</h1>
-      <WeeksSection />
-      <BodyWeightSection />
-      <PhotosSection />
+      <div className="segmented progress-switch" role="radiogroup" aria-label="View">
+        {(['weeks', 'stats'] as const).map((view) => (
+          <a
+            key={view}
+            className="segment"
+            role="radio"
+            aria-checked={props.view === view}
+            href={view === 'weeks' ? '#/progress' : '#/progress/stats'}
+          >
+            {view === 'weeks' ? 'Weeks' : 'Stats'}
+          </a>
+        ))}
+      </div>
+      {props.view === 'stats' ? (
+        <Suspense fallback={null}>
+          <StatsSection />
+        </Suspense>
+      ) : (
+        <>
+          <WeeksSection />
+          <BodyWeightSection />
+          <PhotosSection />
+        </>
+      )}
     </>
   );
 }

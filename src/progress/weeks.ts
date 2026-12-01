@@ -221,8 +221,8 @@ export function buildWeeks(input: WeeksInput): WeekSummary[] {
   return weeks;
 }
 
-/** Reads what the weekly view needs and builds it. */
-export async function loadWeeks(db: GymDb, now: EpochMs = Date.now()): Promise<WeekSummary[]> {
+/** Reads every finished session and its sets, body weights and photos (the weekly view's and stats' input). */
+export async function readHistory(db: GymDb, now: EpochMs = Date.now()): Promise<WeeksInput> {
   const [allSessions, workouts, programs, sessionExercises, setLogs, exercises, bodyWeights, photos] = await Promise.all([
     db.sessions.toArray(),
     db.workouts.toArray(),
@@ -243,7 +243,7 @@ export async function loadWeeks(db: GymDb, now: EpochMs = Date.now()): Promise<W
     const program = workout && programById.get(workout.programId);
     sessionInfo.set(s.id, { kind: program?.kind ?? 'weights', workoutName: workout?.name ?? 'Workout' });
   }
-  return buildWeeks({
+  return {
     sessions,
     sessionInfo,
     sessionExercises: sessionExercises.filter((se) => finished.has(se.sessionId)),
@@ -252,7 +252,12 @@ export async function loadWeeks(db: GymDb, now: EpochMs = Date.now()): Promise<W
     bodyWeights,
     photos,
     now,
-  });
+  };
+}
+
+/** Reads what the weekly view needs and builds it. */
+export async function loadWeeks(db: GymDb, now: EpochMs = Date.now()): Promise<WeekSummary[]> {
+  return buildWeeks(await readHistory(db, now));
 }
 
 /** The summary of the week that starts on `start`, or null when it has no data. */
