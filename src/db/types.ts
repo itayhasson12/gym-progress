@@ -174,6 +174,12 @@ export interface Run {
   distanceKm: number;
   durationSec: number;
   note: string;
+  /**
+   * When this run was last saved (added or edited), so a backfilled run still
+   * counts as new for the weekly backup reminder. Added with the Runs tab, not
+   * indexed; missing on older rows.
+   */
+  enteredAt?: EpochMs;
 }
 
 /**

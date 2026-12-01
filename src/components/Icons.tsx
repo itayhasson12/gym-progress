@@ -47,6 +47,20 @@ export function StretchIcon(props: IconProps) {
   );
 }
 
+/** A running figure, mid-stride. */
+export function RunIcon(props: IconProps) {
+  return (
+    <Svg fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <circle cx="15" cy="4.5" r="2.2" fill="currentColor" stroke="none" />
+      <path d="M13.5 8.5 11 14" />
+      <path d="M11 14l3.5 2.5-1 4.5" />
+      <path d="M11 14l-2.5 3.5H4.5" />
+      <path d="M13.5 8.5 9 9.5 7 12" />
+      <path d="M13.5 8.5l2.5 3.5 3.5.5" />
+    </Svg>
+  );
+}
+
 export function ProgressIcon(props: IconProps) {
   return (
     <Svg fill="currentColor" {...props}>

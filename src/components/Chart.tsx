@@ -24,7 +24,7 @@ export interface ChartTheme {
   grid: string;
   surface: string;
   accent: string;
-  series: { weights: string; abs: string; stretches: string };
+  series: { weights: string; abs: string; stretches: string; runs: string };
 }
 
 function readTheme(): ChartTheme {
@@ -36,7 +36,7 @@ function readTheme(): ChartTheme {
     grid: v('--fill'),
     surface: v('--surface'),
     accent: v('--accent'),
-    series: { weights: v('--series-weights'), abs: v('--series-abs'), stretches: v('--series-stretches') },
+    series: { weights: v('--series-weights'), abs: v('--series-abs'), stretches: v('--series-stretches'), runs: v('--series-runs') },
   };
 }
 

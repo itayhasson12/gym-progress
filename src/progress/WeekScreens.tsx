@@ -3,6 +3,7 @@ import { ChevronLeftIcon } from '../components/Icons';
 import { db } from '../db/db';
 import type { IsoDate, WorkoutKind } from '../db/types';
 import { formatDate, formatDay, formatDelta, formatDuration, formatNumber, summarizeSets } from '../lib/format';
+import { formatKm, formatPace, formatRunTime, paceOf } from '../runs/runs';
 import { flexibilityCheckStatus } from '../workouts/stretches';
 import { useLive } from '../lib/useLive';
 import { addDays, jerusalemTime, weekStartDate } from '../lib/week';
@@ -42,10 +43,13 @@ export function weekLabel(start: IsoDate, now = Date.now()): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** "3 workouts · 80.2 kg (−0.4) · 5 up, 1 down · 2 photos" */
+/** "3 workouts · 2 runs, 12.5 km · 80.2 kg (−0.4) · 5 up, 1 down · 2 photos" */
 export function weekSummaryLine(week: WeekSummary): string {
   const parts: string[] = [];
-  parts.push(week.sessions.length === 0 ? 'No workouts' : plural(week.sessions.length, 'workout'));
+  if (week.sessions.length > 0 || week.runs.length === 0) {
+    parts.push(week.sessions.length === 0 ? 'No workouts' : plural(week.sessions.length, 'workout'));
+  }
+  if (week.runs.length > 0) parts.push(`${plural(week.runs.length, 'run')}, ${formatKm(week.runKm)} km`);
   if (week.bodyWeight) {
     const { kg, deltaKg } = week.bodyWeight;
     parts.push(`${formatNumber(kg)} kg${deltaKg !== undefined ? ` (${formatDelta(deltaKg)})` : ''}`);
@@ -93,7 +97,7 @@ export function WeeksSection() {
       <h2 className="section-title">Weeks</h2>
       <CheckReminder />
       {weeks.length === 0 ? (
-        <p className="section-footer">Each week (Sunday to Saturday) gets a summary here once you log a workout, a body weight or a photo.</p>
+        <p className="section-footer">Each week (Sunday to Saturday) gets a summary here once you log a workout, a run, a body weight or a photo.</p>
       ) : (
         <div className="cards">
           {weeks.slice(0, shown).map((week) => (
@@ -219,6 +223,31 @@ export function WeekScreen({ start }: { start: IsoDate }) {
       ))}
       {week.exercises.length > 0 && (
         <p className="section-footer">Each exercise's best session this week, compared with the last week it was done.</p>
+      )}
+
+      {week.runs.length > 0 && (
+        <>
+          <h2 className="section-title">Runs · {formatKm(week.runKm)} km</h2>
+          <ul className="list">
+            {week.runs.map((run) => (
+              <li key={run.id} className="list-row">
+                <a className="list-link list-action week-session" href="#/runs">
+                  <span>
+                    {formatKm(run.distanceKm)} km · {formatRunTime(run.durationSec)}
+                    {run.note && (
+                      <span className="run-note muted small" dir="auto">
+                        {run.note}
+                      </span>
+                    )}
+                  </span>
+                  <span className="muted">
+                    {formatPace(paceOf(run))} /km · {formatDay(jerusalemTime(run.date, 12))}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       <h2 className="section-title">Body weight</h2>

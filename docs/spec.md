@@ -13,7 +13,7 @@ later runs, stretches and stats.
    Abs is its own workout/session even when done on the same day as weights.
 3. **Stretches** (Phase 6 — same structure, sets measured in seconds, per side where
    relevant, run with the guided timer)
-4. **Runs** (later; postponed from Phase 6)
+4. **Runs** (Phase 8 — entered by hand after the run; see "Runs")
 5. **Progress** — weekly view, body weight, photos (MVP); stats (Phase 7)
 
 Five tabs is the iOS tab bar maximum. Settings (backup, etc.) lives behind an icon in Progress.
@@ -139,6 +139,24 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
   It's logged in the session list (or guided, as "done" steps).
 - No range-of-motion metric for now; use exercise note + progress photos.
 
+## Runs (Phase 8)
+
+- Entered by hand after the run (from a watch or another app): distance (km), time,
+  date (up to today), optional note (`dir="auto"`). No GPS or in-app stopwatch: a web
+  app on iPhone can't track location with the screen locked.
+- Time accepts `mm:ss`, `h:mm:ss`, plain minutes (`25`), or digits packed like a clock
+  (`2745` = 27:45, `10512` = 1:05:12), since the iPhone number pad has no colon.
+- Pace (min/km) is derived, never stored. Several runs a day are allowed.
+- The tab (`#/runs`) shows this week's km and run count, a **Log run** button and the
+  history, newest first. Tapping a run edits it; runs can be edited or deleted (after
+  a confirmation), like body weights: the user chose this over append-only.
+- `enteredAt` is set on every save, so a backfilled run makes the weekly backup due.
+  Deleting a run the last backup holds is noted in `meta.deletedSinceBackup`.
+- Weekly view: runs count in the week of their `date`; the card says "2 runs, 12.5 km"
+  and the week lists them. Stats: runs count toward consistency (their own series),
+  and a **Runs** section has km / runs / average pace for the range, weekly km bars
+  and a pace-per-run line (faster is higher).
+
 ## Progress
 
 - **Body weight**: one entry per week (Sun–Sat), any date up to today, kg. Saving
@@ -154,7 +172,7 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
   Side-by-side compare of any two photos (older on the left, with that week's body weight).
 - **Weekly view**: one card per week (Sun–Sat): sessions done, per-exercise
   changes vs previous week, body weight delta, photos. Computed, not stored
-  (`src/progress/weeks.ts`). Weeks with no session, body weight or photo are skipped;
+  (`src/progress/weeks.ts`). Weeks with no session, run, body weight or photo are skipped;
   the current week is always shown once there's any data. Tapping a card opens the
   week (`#/progress/week/<Sunday>`).
   - Sessions count in the week they started; only finished ones.
@@ -165,6 +183,7 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
     never done before → `new`. Bodyweight: `null` counts as 0 added load.
   - Body weight: that week's entry and its change vs the previous entry.
   - Photos: in the week they were **taken** (`takenAt`), not when they were added.
+  - Runs: in the week of their `date`, with the week's total km.
 
 ## Stats (Phase 7)
 
@@ -173,9 +192,9 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
   sessions only. Charts use Chart.js (approved dependency, tree-shaken to line + bar),
   in a lazily loaded chunk. Colors follow light/dark; one categorical color per kind.
 - One range for the whole page: 3M / 6M / 1Y / All (default 6M, remembered per device).
-- **Consistency**: week streak (weeks in a row with any session; an empty current week
-  doesn't break it yet), sessions this week, average per week in the range, best
-  streak; stacked bars of sessions per week by kind, empty weeks shown.
+- **Consistency**: week streak (weeks in a row with any session or run; an empty current week
+  doesn't break it yet), sessions + runs this week, average per week in the range, best
+  streak; stacked bars of sessions per week by kind plus runs, empty weeks shown.
 - **Weekly volume**: Sets (stacked by kind; a per-side L + R set counts once) /
   Weights kg (weight × reps of Weights sets with a positive load; bodyweight lifts left
   out) / Stretch min (seconds held in Stretches, both sides).
@@ -236,7 +255,7 @@ setLogs:          id, sessionExerciseId, sessionId, exerciseId, setIndex,
                   doneAt? (tick time; only unticked while the session is open)
 bodyWeights:      id, date, kg, enteredAt? (when last saved)
 photos:           id, takenAt, sessionId?, blob, thumb, enteredAt? (when added)
-runs:             id, date, distanceKm, durationSec, note        (later)
+runs:             id, date, distanceKm, durationSec, note, enteredAt? (when last saved)
 meta:             key, value   (lastBackupAt, sideSwitchSec, ...)
 ```
 
@@ -263,3 +282,4 @@ meta:             key, value   (lastBackupAt, sideSwitchSec, ...)
 6. Stretches (guided timer, per-side, starter routine, monthly flexibility check).
    Runs was postponed to a later phase.
 7. Stats page.
+8. Runs (manual entry; in the weekly view and stats).

@@ -45,35 +45,39 @@ export interface StatsWeek {
   tonnageKg: number;
   /** Stretches only: seconds held, both sides. */
   stretchSec: number;
+  runs: number;
+  runKm: number;
 }
 
 export interface Consistency {
-  /** Weeks in a row with at least one session, up to this week (an empty current week doesn't break it yet). */
+  /** Weeks in a row with at least one session or run, up to this week (an empty current week doesn't break it yet). */
   streak: number;
   bestStreak: number;
   thisWeek: number;
-  /** Sessions per week over the shown weeks. */
+  /** Sessions and runs per week over the shown weeks. */
   average: number;
 }
 
 const zeroKinds = (): Record<WorkoutKind, number> => ({ weights: 0, abs: 0, stretches: 0 });
 
 /**
- * Every week from the first finished session to the current week, oldest first,
- * empty weeks included (so gaps show).
+ * Every week from the first finished session or run to the current week, oldest
+ * first, empty weeks included (so gaps show).
  */
 export function buildStatsWeeks(input: StatsInput): StatsWeek[] {
-  if (input.sessions.length === 0) return [];
+  if (input.sessions.length === 0 && input.runs.length === 0) return [];
   const exercises = new Map(input.exercises.map((e) => [e.id, e]));
   const sessions = new Map(input.sessions.map((s) => [s.id, s]));
   const kindOf = (sessionId: Id): WorkoutKind => input.sessionInfo.get(sessionId)?.kind ?? 'weights';
 
-  const first = weekStartDate(Math.min(...input.sessions.map((s) => s.startedAt)));
+  const first = weekStartDate(
+    Math.min(...input.sessions.map((s) => s.startedAt), ...input.runs.map((r) => jerusalemTime(r.date, 12))),
+  );
   const current = weekStartDate(input.now);
   const byStart = new Map<IsoDate, StatsWeek>();
   const weeks: StatsWeek[] = [];
   for (let start = first; start <= current; start = addDays(start, 7)) {
-    const week: StatsWeek = { start, sessions: zeroKinds(), sets: zeroKinds(), tonnageKg: 0, stretchSec: 0 };
+    const week: StatsWeek = { start, sessions: zeroKinds(), sets: zeroKinds(), tonnageKg: 0, stretchSec: 0, runs: 0, runKm: 0 };
     byStart.set(start, week);
     weeks.push(week);
   }
@@ -95,10 +99,17 @@ export function buildStatsWeeks(input: StatsInput): StatsWeek[] {
     }
     if (kind === 'stretches' && measure === 'seconds' && set.seconds) week.stretchSec += set.seconds;
   }
+  for (const r of input.runs) {
+    const week = byStart.get(weekStartDate(jerusalemTime(r.date, 12)));
+    if (!week) continue;
+    week.runs += 1;
+    week.runKm = Math.round((week.runKm + r.distanceKm) * 1000) / 1000;
+  }
   return weeks;
 }
 
-const total = (w: StatsWeek) => w.sessions.weights + w.sessions.abs + w.sessions.stretches;
+/** Sessions of every kind plus runs. */
+const total = (w: StatsWeek) => w.sessions.weights + w.sessions.abs + w.sessions.stretches + w.runs;
 
 /** Streaks over all weeks; this week and the average over the weeks given as `shown`. */
 export function consistencyOf(weeks: StatsWeek[], shown: StatsWeek[] = weeks): Consistency {
@@ -336,6 +347,33 @@ export function personalRecords(input: StatsInput, exerciseId: Id): PersonalReco
   return records;
 }
 
+// ---------------------------------------------------------------- Runs
+
+export interface RunPoint {
+  id: Id;
+  date: IsoDate;
+  /** Noon that day, for a time axis. */
+  at: EpochMs;
+  distanceKm: number;
+  durationSec: number;
+  /** Seconds per km. */
+  pace: number;
+}
+
+/** One point per run, oldest first. */
+export function runPoints(input: Pick<StatsInput, 'runs'>): RunPoint[] {
+  return [...input.runs]
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.enteredAt ?? 0) - (b.enteredAt ?? 0))
+    .map((r) => ({
+      id: r.id,
+      date: r.date,
+      at: jerusalemTime(r.date, 12),
+      distanceKm: r.distanceKm,
+      durationSec: r.durationSec,
+      pace: r.durationSec / r.distanceKm,
+    }));
+}
+
 // ---------------------------------------------------------------- Loading
 
 export interface StatsData {
@@ -343,6 +381,7 @@ export interface StatsData {
   weeks: StatsWeek[];
   options: ExerciseOption[];
   bodyWeights: { date: IsoDate; kg: number }[];
+  runs: RunPoint[];
 }
 
 /** Reads the history and builds what the Stats view needs. */
@@ -352,6 +391,7 @@ export async function loadStats(db: GymDb, now: EpochMs = Date.now()): Promise<S
     input,
     weeks: buildStatsWeeks(input),
     options: exerciseOptions(input),
+    runs: runPoints(input),
     bodyWeights: [...input.bodyWeights].sort((a, b) => a.date.localeCompare(b.date)).map(({ date, kg }) => ({ date, kg })),
   };
 }

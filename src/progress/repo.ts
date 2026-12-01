@@ -120,7 +120,7 @@ export async function deletePhoto(db: GymDb, id: Id): Promise<void> {
 }
 
 /** Deletions of rows the last backup holds don't count as lost data there. */
-async function noteDeleted(db: GymDb, table: string, enteredAt: EpochMs[]): Promise<void> {
+export async function noteDeleted(db: GymDb, table: string, enteredAt: EpochMs[]): Promise<void> {
   const last = await getLastBackupAt(db);
   if (last === undefined) return;
   await noteDeletedSinceBackup(db, table, enteredAt.filter((at) => at < last).length);

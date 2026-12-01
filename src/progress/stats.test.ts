@@ -13,6 +13,7 @@ import {
   loadStats,
   personalRecords,
   rangeStartDate,
+  runPoints,
   type StatsInput,
 } from './stats';
 
@@ -35,6 +36,7 @@ function input(sessions: { date: string; kind?: WorkoutKind; ex: { e: Exercise; 
     setLogs: [],
     exercises: [bench, pullUp, crunch, plank, hamstring, toeTouch],
     bodyWeights: [],
+    runs: [],
     now: NOW,
   };
   for (const s of sessions) {
@@ -123,6 +125,39 @@ describe('consistencyOf', () => {
     expect(c.bestStreak).toBe(2);
     expect(c.thisWeek).toBe(1);
     expect(c.average).toBeCloseTo(4 / 5);
+  });
+});
+
+describe('runs in stats', () => {
+  const run = (id: string, date: string, distanceKm: number, durationSec: number) => ({ id, date, distanceKm, durationSec, note: '' });
+
+  it('counts runs per week and toward consistency, even with no sessions', () => {
+    const weeks = buildStatsWeeks({ ...input([]), runs: [run('a', '2026-11-17', 5, 1500), run('b', '2026-11-24', 8, 2600), run('c', '2026-11-25', 4, 1300)] });
+    expect(weeks.map((w) => [w.start, w.runs, w.runKm])).toEqual([
+      ['2026-11-15', 1, 5],
+      ['2026-11-22', 2, 12],
+      ['2026-11-29', 0, 0],
+    ]);
+    const c = consistencyOf(weeks);
+    expect(c.streak).toBe(2);
+    expect(c.average).toBeCloseTo(3 / 3);
+  });
+
+  it('a week with only a run keeps the streak going', () => {
+    const base = input([
+      { date: '2026-11-10', ex: [{ e: bench, sets: [[60, 8]] }] },
+      { date: '2026-11-24', ex: [{ e: bench, sets: [[60, 8]] }] },
+    ]);
+    expect(consistencyOf(buildStatsWeeks(base)).streak).toBe(1);
+    expect(consistencyOf(buildStatsWeeks({ ...base, runs: [run('a', '2026-11-18', 5, 1500)] })).streak).toBe(3);
+  });
+
+  it('plots pace per run, oldest first', () => {
+    const points = runPoints({ runs: [run('b', '2026-11-30', 10, 3300), run('a', '2026-11-20', 5, 1530)] });
+    expect(points.map((p) => [p.id, p.pace])).toEqual([
+      ['a', 306],
+      ['b', 330],
+    ]);
   });
 });
 

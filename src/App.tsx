@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { BackupBanner } from './backup/BackupBanner';
-import { AbsIcon, DumbbellIcon, ProgressIcon, StretchIcon } from './components/Icons';
+import { AbsIcon, DumbbellIcon, ProgressIcon, RunIcon, StretchIcon } from './components/Icons';
 import { UpdateBanner } from './components/UpdateBanner';
 import type { Id, WorkoutKind } from './db/types';
 import { CompareScreen, PhotoScreen } from './progress/PhotoScreens';
 import { ProgressScreen, type ProgressView } from './progress/ProgressScreen';
 import { WeekScreen } from './progress/WeekScreens';
+import { RunsScreen } from './runs/RunsScreen';
 import { Settings } from './screens/Settings';
 import { GuidedScreen } from './workouts/GuidedScreen';
 import { ArchivedProgramScreen, ProgramsScreen } from './workouts/ProgramsScreen';
@@ -24,13 +25,14 @@ type Route =
   | { screen: 'photo'; id: Id }
   | { screen: 'week'; start: string }
   | { screen: 'compare'; id?: Id }
+  | { screen: 'runs' }
   | { screen: 'settings' };
 
-// Runs gets its tab when it's built (postponed from Phase 6).
 const TABS = [
   { tab: 'weights', label: 'Weights', Icon: DumbbellIcon },
   { tab: 'abs', label: 'Abs', Icon: AbsIcon },
   { tab: 'stretches', label: 'Stretches', Icon: StretchIcon },
+  { tab: 'runs', label: 'Runs', Icon: RunIcon },
   { tab: 'progress', label: 'Progress', Icon: ProgressIcon },
 ] as const;
 type Tab = (typeof TABS)[number]['tab'];
@@ -41,7 +43,7 @@ const KINDS: readonly WorkoutKind[] = ['weights', 'abs', 'stretches'];
  * Routes live in the URL hash, which needs no server-side routing:
  * #/weights, #/weights/session/<id>, #/abs/workout/<id>, #/weights/programs,
  * #/stretches/guided/<sessionId>, #/progress/photo/<id>, #/progress/compare/<id?>,
- * #/progress/week/<YYYY-MM-DD>, #/progress/stats, ...
+ * #/progress/week/<YYYY-MM-DD>, #/progress/stats, #/runs, ...
  */
 function readRoute(): Route {
   const [first, second, third] = window.location.hash.replace(/^#\/?/, '').split('/');
@@ -52,6 +54,7 @@ function readRoute(): Route {
     return { screen: 'progress', view: second === 'stats' ? 'stats' : 'weeks' };
   }
   if (first === 'settings') return { screen: 'settings' };
+  if (first === 'runs') return { screen: 'runs' };
   const kind = KINDS.find((k) => k === first) ?? 'weights';
   if (second === 'programs') return { screen: 'programs', kind };
   if (kind === 'stretches' && second === 'guided' && third) {
@@ -77,6 +80,7 @@ function useHashRoute(): Route {
 }
 
 function tabOf(route: Route): Tab {
+  if (route.screen === 'runs') return 'runs';
   if (!('kind' in route)) return 'progress'; // Settings lives under Progress
   return route.kind;
 }
@@ -90,7 +94,7 @@ export function App() {
       <main className="screen">{renderScreen(route)}</main>
       <div className="floating-banners">
         <UpdateBanner />
-        {(route.screen === 'workouts' || route.screen === 'progress') && <BackupBanner />}
+        {(route.screen === 'workouts' || route.screen === 'runs' || route.screen === 'progress') && <BackupBanner />}
       </div>
       <nav className="tabbar" aria-label="Sections">
         {TABS.map(({ tab, label, Icon }) => (
@@ -126,6 +130,8 @@ function renderScreen(route: Route): ReactNode {
       return <WeekScreen key={route.start} start={route.start} />;
     case 'compare':
       return <CompareScreen key={route.id ?? ''} firstId={route.id} />;
+    case 'runs':
+      return <RunsScreen />;
     case 'settings':
       return <Settings />;
   }

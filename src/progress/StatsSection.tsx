@@ -7,6 +7,7 @@ import { db } from '../db/db';
 import type { EpochMs, WorkoutKind } from '../db/types';
 import { formatCm, formatDate, formatDelta, formatDuration, formatNumber, summarizeSets } from '../lib/format';
 import { useLive } from '../lib/useLive';
+import { formatKm, formatPace, formatRunTime } from '../runs/runs';
 import { jerusalemTime, weekStartDate } from '../lib/week';
 import {
   consistencyOf,
@@ -25,6 +26,11 @@ import {
 } from './stats';
 
 const KIND_LABEL: Record<WorkoutKind, string> = { weights: 'Weights', abs: 'Abs', stretches: 'Stretches' };
+
+/** What the consistency chart stacks: each workout kind, then runs. */
+type Activity = WorkoutKind | 'runs';
+const ACTIVITIES: readonly Activity[] = [...KINDS, 'runs'];
+const ACTIVITY_LABEL: Record<Activity, string> = { ...KIND_LABEL, runs: 'Runs' };
 
 const shortDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Jerusalem' });
 const shortMonth = new Intl.DateTimeFormat('en-GB', { month: 'short', year: '2-digit', timeZone: 'Asia/Jerusalem' });
@@ -55,7 +61,7 @@ export default function StatsSection() {
 
   if (data === undefined) return null;
   if (data.weeks.length === 0 && data.bodyWeights.length === 0) {
-    return <p className="section-footer">Stats show up here once you finish a workout or log a body weight.</p>;
+    return <p className="section-footer">Stats show up here once you finish a workout, log a run or a body weight.</p>;
   }
 
   const now = data.input.now;
@@ -75,8 +81,9 @@ export default function StatsSection() {
       {data.weeks.length > 0 && (
         <>
           <ConsistencySection data={data} weeks={weeks} range={range} />
-          <VolumeSection weeks={weeks} range={range} />
+          {data.input.sessions.length > 0 && <VolumeSection weeks={weeks} range={range} />}
           <ExerciseSection data={data} range={range} />
+          {data.runs.length > 0 && <RunsSection data={data} weeks={weeks} range={range} />}
         </>
       )}
       <BodyWeightChart data={data} range={range} />
@@ -95,13 +102,13 @@ function Tile(props: { value: string; label: string }) {
   );
 }
 
-function Legend(props: { kinds: readonly WorkoutKind[] }) {
+function Legend(props: { kinds: readonly Activity[] }) {
   return (
     <div className="chart-legend">
       {props.kinds.map((k) => (
         <span key={k} className="chart-legend-item">
           <span className={`chart-swatch chart-swatch-${k}`} />
-          {KIND_LABEL[k]}
+          {ACTIVITY_LABEL[k]}
         </span>
       ))}
     </div>
@@ -194,6 +201,10 @@ function ConsistencySection(props: { data: StatsData; weeks: StatsWeek[]; range:
   const { weeks } = props;
   const c = consistencyOf(props.data.weeks, weeks);
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  // Only what has ever been logged, so the legend doesn't list empty series.
+  const shownKinds = ACTIVITIES.filter((a) =>
+    props.data.weeks.some((w) => (a === 'runs' ? w.runs : w.sessions[a]) > 0),
+  );
   return (
     <>
       <h2 className="section-title">Consistency</h2>
@@ -204,18 +215,22 @@ function ConsistencySection(props: { data: StatsData; weeks: StatsWeek[]; range:
           <Tile value={formatNumber(Math.round(c.average * 10) / 10)} label="avg / week" />
         </div>
         <ChartView
-          label="Sessions per week by kind"
+          label="Sessions and runs per week by kind"
           deps={[weeks, props.range]}
           build={(theme) =>
             weekBars(
               theme,
               weeks,
-              KINDS.map((k) => ({ label: KIND_LABEL[k], color: theme.series[k], values: weeks.map((w) => w.sessions[k]) })),
+              shownKinds.map((k) => ({
+                label: ACTIVITY_LABEL[k],
+                color: theme.series[k],
+                values: weeks.map((w) => (k === 'runs' ? w.runs : w.sessions[k])),
+              })),
               (n) => String(n),
             )
           }
         />
-        <Legend kinds={KINDS} />
+        {shownKinds.length > 1 && <Legend kinds={shownKinds} />}
         <p className="stats-note">Best streak: {plural(c.bestStreak, 'week')} in a row.</p>
       </div>
     </>
@@ -455,6 +470,118 @@ function ExerciseSection(props: { data: StatsData; range: Range }) {
           </ul>
         </>
       )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- Runs
+
+type RunView = 'km' | 'pace';
+
+function RunsSection(props: { data: StatsData; weeks: StatsWeek[]; range: Range }) {
+  const { weeks } = props;
+  const { input } = props.data;
+  const [view, setView] = useState<RunView>('km');
+  const from = rangeStartDate(props.range, input.now);
+  const runs = props.data.runs.filter((r) => from === null || r.date >= from);
+  const km = runs.reduce((n, r) => n + r.distanceKm, 0);
+  const sec = runs.reduce((n, r) => n + r.durationSec, 0);
+  const activeWeeks = weeks.filter((w) => w.runs > 0).length;
+
+  return (
+    <>
+      <h2 className="section-title">Runs</h2>
+      <div className="card stats-card">
+        <div className="stat-tiles">
+          <Tile value={formatKm(Math.round(km * 10) / 10)} label="km" />
+          <Tile value={String(runs.length)} label={runs.length === 1 ? 'run' : 'runs'} />
+          <Tile value={runs.length > 0 ? formatPace(sec / km) : '–'} label="avg /km" />
+        </div>
+        <div className="segmented" role="radiogroup" aria-label="Runs chart">
+          <button type="button" role="radio" className="segment" aria-checked={view === 'km'} onClick={() => setView('km')}>
+            Weekly km
+          </button>
+          <button type="button" role="radio" className="segment" aria-checked={view === 'pace'} onClick={() => setView('pace')}>
+            Pace
+          </button>
+        </div>
+        {view === 'km' ? (
+          <ChartView
+            label="Kilometres run per week"
+            deps={[weeks, props.range]}
+            build={(theme) =>
+              weekBars(
+                theme,
+                weeks,
+                [{ label: 'km', color: theme.series.runs, values: weeks.map((w) => Math.round(w.runKm * 10) / 10) }],
+                (n) => `${formatKm(n)} km`,
+              )
+            }
+          />
+        ) : runs.length === 0 ? null : (
+          <ChartView
+            label="Pace per run, faster is higher"
+            deps={[runs, props.range]}
+            build={(theme) => {
+              const paces = runs.map((r) => r.pace);
+              const lo = Math.min(...paces);
+              const hi = Math.max(...paces);
+              const pad = (hi - lo) * 0.15 || 15;
+              return {
+                type: 'line',
+                data: {
+                  datasets: [
+                    {
+                      data: runs.map((r) => ({ x: r.at, y: Math.round(r.pace) })),
+                      borderColor: theme.accent,
+                      backgroundColor: theme.accent,
+                      borderWidth: 2,
+                      pointRadius: runs.length > 40 ? 0 : 4,
+                      pointHoverRadius: 6,
+                      pointBorderColor: theme.surface,
+                      pointBorderWidth: 2,
+                      pointHitRadius: 16,
+                      tension: 0,
+                    },
+                  ],
+                },
+                options: {
+                  interaction: { mode: 'nearest', axis: 'x', intersect: false },
+                  scales: {
+                    x: timeAxis(theme, runs[0]!.at, runs[runs.length - 1]!.at),
+                    // Faster (fewer seconds per km) is higher.
+                    y: axis(theme, {
+                      reverse: true,
+                      suggestedMin: Math.max(0, lo - pad),
+                      suggestedMax: hi + pad,
+                      ticks: { callback: (v: number | string) => formatPace(Number(v)) },
+                    }),
+                  },
+                  plugins: {
+                    tooltip: {
+                      callbacks: {
+                        title: (items) => formatDate(runs[items[0]!.dataIndex]!.at, input.now),
+                        label: (item) => `${formatPace(runs[item.dataIndex]!.pace)} /km`,
+                        footer: (items) => {
+                          const r = runs[items[0]!.dataIndex]!;
+                          return `${formatKm(r.distanceKm)} km in ${formatRunTime(r.durationSec)}`;
+                        },
+                      },
+                    },
+                  },
+                },
+              };
+            }}
+          />
+        )}
+        <p className="stats-note">
+          {runs.length === 0
+            ? 'No runs in this range.'
+            : view === 'km'
+              ? `Average ${formatKm(Math.round((km / activeWeeks) * 10) / 10)} km in the weeks you ran.`
+              : 'Minutes per km, one point per run. Faster is higher.'}
+        </p>
+      </div>
     </>
   );
 }

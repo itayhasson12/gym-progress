@@ -270,12 +270,13 @@ export async function isBackupDue(db: GymDb, now: EpochMs = Date.now()): Promise
   const last = (await getLastBackupAt(db)) ?? 0;
   if (last >= closedAt) return false;
   // Rows count from when they were entered: a past session logged later, an
-  // old photo or a backfilled body weight is new data too.
+  // old photo, a backfilled body weight or run is new data too.
   const inRange = (at: EpochMs) => at >= last && at < closedAt;
-  const [sessions, photos, bodyWeights] = await Promise.all([
+  const [sessions, photos, bodyWeights, runs] = await Promise.all([
     db.sessions.filter((s) => inRange(s.loggedAt ?? s.startedAt)).count(),
     db.photos.filter((p) => inRange(p.enteredAt ?? p.takenAt)).count(),
     db.bodyWeights.filter((b) => inRange(b.enteredAt ?? jerusalemTime(b.date))).count(),
+    db.runs.filter((r) => inRange(r.enteredAt ?? jerusalemTime(r.date))).count(),
   ]);
-  return sessions + photos + bodyWeights > 0;
+  return sessions + photos + bodyWeights + runs > 0;
 }

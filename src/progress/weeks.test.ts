@@ -31,6 +31,7 @@ function input(
     setLogs: [],
     exercises: [bench, pullUp, plank],
     bodyWeights: [],
+    runs: [],
     photos: [],
     now: NOW,
   };
@@ -142,6 +143,22 @@ describe('buildWeeks', () => {
     expect(weeks[0]!.photos).toEqual([]);
     expect(weeks[1]!.bodyWeight).toEqual({ kg: 81, date: '2026-11-10' });
     expect(weeks[1]!.photos.map((p) => p.id)).toEqual([takenEarlier.id]);
+  });
+});
+
+describe('buildWeeks with runs', () => {
+  it('adds runs to their week by date, with total km, and a week of runs only', () => {
+    const run = (id: string, date: string, distanceKm: number) => ({ id, date, distanceKm, durationSec: distanceKm * 330, note: '' });
+    const weeks = buildWeeks(
+      input([{ date: '2026-11-30', ex: [{ e: bench, sets: [[60, 8]] }] }], {
+        runs: [run('b', '2026-12-01', 10), run('a', '2026-11-29', 5.5), run('old', '2026-11-10', 3)],
+      }),
+    );
+    expect(weeks.map((w) => w.start)).toEqual(['2026-11-29', '2026-11-08']);
+    expect(weeks[0]!.runs.map((r) => r.id)).toEqual(['a', 'b']);
+    expect(weeks[0]!.runKm).toBe(15.5);
+    expect(weekSummaryLine(weeks[0]!)).toBe('1 workout · 2 runs, 15.5 km');
+    expect(weekSummaryLine(weeks[1]!)).toBe('1 run, 3 km');
   });
 });
 
