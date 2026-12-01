@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { BackupBanner } from './backup/BackupBanner';
-import { AbsIcon, DumbbellIcon, GearIcon, ProgressIcon } from './components/Icons';
+import { AbsIcon, DumbbellIcon, ProgressIcon } from './components/Icons';
 import { UpdateBanner } from './components/UpdateBanner';
 import type { Id, WorkoutKind } from './db/types';
+import { CompareScreen, PhotoScreen } from './progress/PhotoScreens';
+import { ProgressScreen } from './progress/ProgressScreen';
 import { Settings } from './screens/Settings';
 import { ArchivedProgramScreen, ProgramsScreen } from './workouts/ProgramsScreen';
 import { SessionScreen } from './workouts/SessionScreen';
@@ -16,6 +18,8 @@ type Route =
   | { screen: 'workout'; kind: WorkoutKind; id: Id }
   | { screen: 'session'; kind: WorkoutKind; id: Id }
   | { screen: 'progress' }
+  | { screen: 'photo'; id: Id }
+  | { screen: 'compare'; id?: Id }
   | { screen: 'settings' };
 
 // Stretches and Runs get their tabs when they're built (Phase 6).
@@ -30,11 +34,16 @@ const KINDS: readonly WorkoutKind[] = ['weights', 'abs'];
 
 /**
  * Routes live in the URL hash, which needs no server-side routing:
- * #/weights, #/weights/session/<id>, #/abs/workout/<id>, #/weights/programs, ...
+ * #/weights, #/weights/session/<id>, #/abs/workout/<id>, #/weights/programs,
+ * #/progress/photo/<id>, #/progress/compare/<id?>, ...
  */
 function readRoute(): Route {
   const [first, second, third] = window.location.hash.replace(/^#\/?/, '').split('/');
-  if (first === 'progress') return { screen: 'progress' };
+  if (first === 'progress') {
+    if (second === 'photo' && third) return { screen: 'photo', id: decodeURIComponent(third) };
+    if (second === 'compare') return { screen: 'compare', id: third ? decodeURIComponent(third) : undefined };
+    return { screen: 'progress' };
+  }
   if (first === 'settings') return { screen: 'settings' };
   const kind = KINDS.find((k) => k === first) ?? 'weights';
   if (second === 'programs') return { screen: 'programs', kind };
@@ -58,7 +67,7 @@ function useHashRoute(): Route {
 }
 
 function tabOf(route: Route): Tab {
-  if (route.screen === 'settings' || route.screen === 'progress') return 'progress'; // Settings lives under Progress
+  if (!('kind' in route)) return 'progress'; // Settings lives under Progress
   return route.kind === 'abs' ? 'abs' : 'weights';
 }
 
@@ -98,32 +107,12 @@ function renderScreen(route: Route): ReactNode {
     case 'session':
       return <SessionScreen key={route.id} kind={route.kind} sessionId={route.id} />;
     case 'progress':
-      return (
-        <Placeholder
-          title="Progress"
-          text="Weekly view, body weight and photos will show up here."
-          phase="Phases 4–5"
-          action={
-            <a className="icon-button" href="#/settings" aria-label="Settings">
-              <GearIcon />
-            </a>
-          }
-        />
-      );
+      return <ProgressScreen />;
+    case 'photo':
+      return <PhotoScreen key={route.id} photoId={route.id} />;
+    case 'compare':
+      return <CompareScreen key={route.id ?? ''} firstId={route.id} />;
     case 'settings':
       return <Settings />;
   }
-}
-
-function Placeholder(props: { title: string; text: string; phase: string; action?: ReactNode }) {
-  return (
-    <>
-      <header className="screen-header screen-header-end">{props.action}</header>
-      <h1 className="screen-title">{props.title}</h1>
-      <div className="empty-state">
-        <p>{props.text}</p>
-        <p className="empty-state-note">Coming in {props.phase}.</p>
-      </div>
-    </>
-  );
 }

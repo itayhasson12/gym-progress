@@ -114,11 +114,17 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
 
 ## Progress
 
-- **Body weight**: one entry per week (allow any date), kg.
+- **Body weight**: one entry per week (Sun–Sat), any date up to today, kg. Saving
+  another entry in a week that has one replaces it (the sheet says so first). Entries
+  can be edited or deleted (after a confirmation).
 - **Photos**: attach after a workout or standalone. Picked from library/camera via
-  `<input type="file" accept="image/*">`, resized client-side (~1600px long edge,
-  JPEG ~0.8) plus a thumbnail. Stored in IndexedDB, never written to the camera roll.
-  Side-by-side compare of any two dates.
+  `<input type="file" accept="image/*" multiple>`, resized client-side (1600px long edge,
+  JPEG 0.8) plus a 480px thumbnail, one photo at a time. Stored in IndexedDB, never
+  written to the camera roll. The date defaults to the photo's own EXIF capture date
+  (`src/lib/exif.ts`; else the file date, else now) and can be changed before saving.
+  Finishing a live Weights session lands on its summary, which offers "Add progress
+  photo" (linked by `sessionId`). Photos can be deleted (after a confirmation).
+  Side-by-side compare of any two photos (older on the left, with that week's body weight).
 - **Weekly view**: one card per week (Sun–Sat): sessions done, per-exercise
   changes vs previous week, body weight delta, photos. Computed, not stored.
 
@@ -132,7 +138,8 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
   "Keep Both" when saving to the same folder. If a backup has fewer history rows
   (sessions, sets, body weights, photos, runs) than the last saved one, the app warns
   first and says to choose Keep Both, so a phone that lost data can't overwrite the last
-  good backup.
+  good backup. Rows the user deleted on purpose (a photo or body weight) that the last
+  backup holds are recorded in `meta.deletedSinceBackup` and don't trigger the warning.
 - Format: an uncompressed zip (hand-written, `src/lib/zip.ts`, no dependency) with
   `backup.json` (`format`, `formatVersion`, `schemaVersion` = `db.verno`, `exportedAt`,
   every table's rows) plus one file per Blob field under `files/<table>/` (photos,
@@ -142,7 +149,8 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
   Backups from a newer app are refused. Older schema versions must be upgraded on import
   the same way `db.ts` upgrades the database.
 - iOS can't save a file without a tap, so backups can't be fully automatic. On the first
-  open after a week closes (Saturday 23:59) with data not yet in a backup, a banner offers
+  open after a week closes (Saturday 23:59) with data not yet in a backup (counted from when it was entered, so backfilled
+  sessions, photos and body weights count), a banner offers
   a one-tap backup ("Later" hides it until the next launch). Phase 5 adds the weekly
   summary to it. Settings shows "last backup: N days ago".
 - Photos live only in the app's storage (IndexedDB) and in backups; a web app can't keep
@@ -165,8 +173,8 @@ sessionExercises: id, sessionId, exerciseId, workoutExerciseId (null = today-onl
 setLogs:          id, sessionExerciseId, sessionId, exerciseId, setIndex,
                   weightKg (null = bodyweight), reps?, seconds?, side ('L'|'R', null = not per side),
                   doneAt? (tick time; only unticked while the session is open)
-bodyWeights:      id, date, kg
-photos:           id, takenAt, sessionId?, blob, thumb
+bodyWeights:      id, date, kg, enteredAt? (when last saved)
+photos:           id, takenAt, sessionId?, blob, thumb, enteredAt? (when added)
 runs:             id, date, distanceKm, durationSec, note        (later)
 meta:             key, value   (lastBackupAt, sideSwitchSec, ...)
 ```

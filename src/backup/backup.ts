@@ -10,8 +10,8 @@
 import type { Table } from 'dexie';
 import type { GymDb } from '../db/db';
 import { getMeta, setMeta } from '../db/meta';
-import type { EpochMs, Session } from '../db/types';
-import { isoDateOf, weekStart } from '../lib/week';
+import type { EpochMs } from '../db/types';
+import { jerusalemTime, weekStart } from '../lib/week';
 import { createZip, readEntry, readZip, type ZipInput } from '../lib/zip';
 
 export const BACKUP_FORMAT = 'gym-progress-backup';
@@ -114,6 +114,18 @@ export async function createBackup(db: GymDb, now: EpochMs = Date.now()): Promis
 export async function markBackedUp(db: GymDb, exportedAt: EpochMs, counts: Record<string, number>): Promise<void> {
   await setMeta(db, 'lastBackupAt', exportedAt);
   await setMeta(db, 'lastBackupCounts', counts);
+  await db.meta.delete('deletedSinceBackup');
+}
+
+/**
+ * Notes that the user deleted `n` rows of `table` that the last backup has,
+ * so the next backup having fewer of them isn't taken for lost data.
+ * Call inside the deleting transaction (it needs db.meta).
+ */
+export async function noteDeletedSinceBackup(db: GymDb, table: string, n: number): Promise<void> {
+  if (n <= 0) return;
+  const deleted = (await getMeta<Record<string, number>>(db, 'deletedSinceBackup')) ?? {};
+  await setMeta(db, 'deletedSinceBackup', { ...deleted, [table]: (deleted[table] ?? 0) + n });
 }
 
 /** The history kept in a backup; fewer of these than last time means data went missing. */
@@ -133,9 +145,11 @@ const HISTORY_TABLES: Record<string, [string, string]> = {
 export async function backupShrinkage(db: GymDb, backup: BackupFile): Promise<string[]> {
   const last = await getMeta<Record<string, number>>(db, 'lastBackupCounts');
   if (!last) return [];
+  // Deleted on purpose (a photo or body weight added by mistake) isn't lost.
+  const deleted = (await getMeta<Record<string, number>>(db, 'deletedSinceBackup')) ?? {};
   const missing: string[] = [];
   for (const [table, [one, many]] of Object.entries(HISTORY_TABLES)) {
-    const lost = (last[table] ?? 0) - (backup.counts[table] ?? 0);
+    const lost = (last[table] ?? 0) - (deleted[table] ?? 0) - (backup.counts[table] ?? 0);
     if (lost > 0) missing.push(`${lost} ${lost === 1 ? one : many}`);
   }
   return missing;
@@ -255,12 +269,13 @@ export async function isBackupDue(db: GymDb, now: EpochMs = Date.now()): Promise
   const closedAt = weekStart(now);
   const last = (await getLastBackupAt(db)) ?? 0;
   if (last >= closedAt) return false;
-  // A past session logged later counts from when it was entered.
-  const entered = (s: Session) => s.loggedAt ?? s.startedAt;
+  // Rows count from when they were entered: a past session logged later, an
+  // old photo or a backfilled body weight is new data too.
+  const inRange = (at: EpochMs) => at >= last && at < closedAt;
   const [sessions, photos, bodyWeights] = await Promise.all([
-    db.sessions.filter((s) => entered(s) >= last && entered(s) < closedAt).count(),
-    db.photos.where('takenAt').between(last, closedAt, true, false).count(),
-    db.bodyWeights.where('date').between(isoDateOf(last), isoDateOf(closedAt), true, false).count(),
+    db.sessions.filter((s) => inRange(s.loggedAt ?? s.startedAt)).count(),
+    db.photos.filter((p) => inRange(p.enteredAt ?? p.takenAt)).count(),
+    db.bodyWeights.filter((b) => inRange(b.enteredAt ?? jerusalemTime(b.date))).count(),
   ]);
   return sessions + photos + bodyWeights > 0;
 }

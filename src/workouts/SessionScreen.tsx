@@ -29,6 +29,9 @@ import {
 } from './repo';
 import { ExercisePicker, NoteSheet, RestSheet } from './sheets';
 import { KIND_TITLES } from './WorkoutsScreen';
+import { AddPhotosButton } from '../progress/AddPhotos';
+import { PhotoThumb } from '../progress/PhotoGrid';
+import { listSessionPhotos } from '../progress/repo';
 
 /**
  * The rest countdown the user closed. Kept outside the component so leaving
@@ -72,13 +75,13 @@ export function SessionScreen({ kind, sessionId }: { kind: WorkoutKind; sessionI
       {view.session.finishedAt === undefined ? (
         <OpenSession kind={kind} view={view} />
       ) : (
-        <FinishedSession view={view} />
+        <FinishedSession kind={kind} view={view} />
       )}
     </>
   );
 }
 
-function FinishedSession({ view }: { view: SessionView }) {
+function FinishedSession({ kind, view }: { kind: WorkoutKind; view: SessionView }) {
   const { session } = view;
   return (
     <>
@@ -115,6 +118,32 @@ function FinishedSession({ view }: { view: SessionView }) {
           </p>
         </>
       )}
+      {kind === 'weights' && <SessionPhotos sessionId={session.id} />}
+    </>
+  );
+}
+
+/** Progress photos taken after this workout; finishing a workout lands here. */
+function SessionPhotos({ sessionId }: { sessionId: Id }) {
+  const photos = useLive(() => listSessionPhotos(db, sessionId), [sessionId]);
+  if (photos === undefined) return null;
+  return (
+    <>
+      <h2 className="section-title">Progress photos</h2>
+      {photos.length > 0 && (
+        <div className="photo-grid session-photos">
+          {photos.map((photo) => (
+            <a key={photo.id} className="photo-cell" href={`#/progress/photo/${photo.id}`} aria-label="Photo">
+              <PhotoThumb photo={photo} />
+            </a>
+          ))}
+        </div>
+      )}
+      <AddPhotosButton
+        sessionId={sessionId}
+        className="button-plain button-block card add-photos"
+        label={photos.length > 0 ? '+ Add another photo' : '+ Add progress photo'}
+      />
     </>
   );
 }
@@ -175,9 +204,10 @@ function OpenSession({ kind, view }: { kind: WorkoutKind; view: SessionView }) {
       if (!window.confirm(`${sets} won't be saved. Finish the workout?`)) return;
     }
     act(async () => {
-      await finishSession(db, session.id);
+      const result = await finishSession(db, session.id);
       setPendingRest(null);
-      navigate(`#/${kind}`);
+      // A live weights workout ends on its summary, which offers a progress photo.
+      navigate(result === 'saved' && !past && kind === 'weights' ? `#/${kind}/session/${session.id}` : `#/${kind}`);
     });
   };
 
