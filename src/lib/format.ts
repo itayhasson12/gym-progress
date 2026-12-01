@@ -15,6 +15,29 @@ export function formatDay(ms: EpochMs): string {
   return dayFormat.format(new Date(ms));
 }
 
+const dayYearFormat = new Intl.DateTimeFormat('en-GB', {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: TIME_ZONE,
+});
+const yearFormat = new Intl.DateTimeFormat('en-GB', { year: 'numeric', timeZone: TIME_ZONE });
+
+/** "Sun 29 Nov", or "Sun 29 Nov 2025" when it's not this year. */
+export function formatDate(ms: EpochMs, now: EpochMs = Date.now()): string {
+  return yearFormat.format(new Date(ms)) === yearFormat.format(new Date(now))
+    ? dayFormat.format(new Date(ms))
+    : dayYearFormat.format(new Date(ms));
+}
+
+/** A change in kg: "+0.4", "−1.25", "±0". */
+export function formatDelta(n: number): string {
+  const rounded = Math.round(n * 100) / 100;
+  if (rounded === 0) return '±0';
+  return rounded > 0 ? `+${formatNumber(rounded)}` : `−${formatNumber(-rounded)}`;
+}
+
 /** "18:05" */
 export function formatTime(ms: EpochMs): string {
   return timeFormat.format(new Date(ms));

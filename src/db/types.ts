@@ -132,18 +132,31 @@ export interface SetLog {
   doneAt?: EpochMs;
 }
 
+/** One body-weight entry per week (Sun–Sat): saving another in that week replaces it. */
 export interface BodyWeight {
   id: Id;
   date: IsoDate;
   kg: number;
+  /**
+   * When this entry was last saved (added or edited), so a backfilled entry
+   * still counts as new for the weekly backup reminder. Added in Phase 4, not
+   * indexed; missing on older rows.
+   */
+  enteredAt?: EpochMs;
 }
 
 export interface Photo {
   id: Id;
+  /** When the photo was taken: its own (EXIF) date by default, editable when adding. */
   takenAt: EpochMs;
+  /** The workout it was added after, if any. */
   sessionId?: Id;
+  /** Resized JPEG, ~1600px on the long edge. */
   blob: Blob;
+  /** Small JPEG for grids. */
   thumb: Blob;
+  /** When it was added to the app. Added in Phase 4, not indexed; missing on older rows. */
+  enteredAt?: EpochMs;
 }
 
 export interface Run {

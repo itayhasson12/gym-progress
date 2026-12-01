@@ -1021,3 +1021,191 @@ textarea.text-field {
   font-size: 17px;
   opacity: 0.85;
 }
+
+/* ------------------------------------------------------------ Phase 4: progress */
+
+.section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.section-head .section-title {
+  flex: 1;
+}
+.section-head-action {
+  margin: 0 calc(var(--gutter) * -0.5) -2px 0;
+  font-weight: 400;
+}
+
+/* Body weight */
+.bw-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px var(--gutter);
+}
+.bw-value {
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.bw-unit {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.bw-card .button-primary {
+  flex-shrink: 0;
+}
+.bw-list {
+  margin-top: 12px;
+}
+.bw-row {
+  min-height: 44px;
+  gap: 12px;
+}
+.bw-row-date {
+  flex: 1;
+}
+.bw-row-delta,
+.bw-row-kg {
+  font-variant-numeric: tabular-nums;
+}
+.bw-row-kg {
+  min-width: 72px;
+  text-align: right;
+}
+
+/* Photos */
+.add-photos {
+  font-weight: 400;
+}
+.photo-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+.photo-day {
+  margin: 12px 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.session-photos {
+  margin-bottom: 8px;
+}
+.photo-cell {
+  position: relative;
+  display: block;
+  aspect-ratio: 3 / 4;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 8px;
+  background: var(--fill);
+  cursor: pointer;
+}
+.photo-cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.photo-cell-selected {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+.photo-cell-selected::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  opacity: 0.18;
+}
+
+.photo-add-row {
+  gap: 10px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.photo-add-thumb {
+  flex-shrink: 0;
+  width: 48px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--fill);
+}
+.photo-add-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.photo-add-main {
+  flex: 1;
+  min-width: 0;
+}
+.photo-add-row .text-field {
+  background: var(--fill);
+}
+.photo-add-row .button-plain {
+  padding: 0 4px;
+  font-weight: 400;
+}
+
+.photo-full {
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--fill);
+  min-height: 200px;
+}
+.photo-full img {
+  display: block;
+  width: 100%;
+  max-height: 70dvh;
+  object-fit: contain;
+}
+.photo-caption {
+  margin: 12px 0 0;
+}
+
+/* Compare */
+.compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.compare-side {
+  margin: 0;
+  min-width: 0;
+}
+.compare-frame,
+.compare-empty {
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--fill);
+}
+.compare-empty {
+  border: 2px dashed var(--separator);
+  background: transparent;
+}
+.compare-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.compare-side figcaption {
+  margin-top: 4px;
+  text-align: center;
+}
