@@ -76,6 +76,11 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
 - Screen Wake Lock while running; re-acquire on visibilitychange. Installed PWAs need
   iOS 18.4+; if unsupported, show a "keep screen on" hint.
 - Runs only while the app is open (iOS web apps can't schedule local notifications).
+- **Rest-over notification** (optional, Settings → Rest alerts): if the app goes to
+  the background during a rest, it asks `push-server/` (Cloudflare Worker, free plan)
+  for a Web Push at the rest's end time; coming back cancels it. The server gets only
+  the push subscription, end time and text. iOS can't remove a notification that was
+  already shown, so one that fired stays until tapped (tapping opens the app).
 
 ## Stretches
 

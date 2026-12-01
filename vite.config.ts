@@ -41,6 +41,8 @@ export default defineConfig({
         // Take control on first install, so offline works from the first launch.
         // Later updates still wait for the user (skipWaiting stays off).
         clientsClaim: true,
+        // Rest-over push notifications (public/push-sw.js).
+        importScripts: ['push-sw.js'],
       },
     }),
   ],
@@ -48,7 +50,7 @@ export default defineConfig({
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
   },
   test: {
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'push-server/src/**/*.test.ts'],
     setupFiles: ['fake-indexeddb/auto'],
   },
 });

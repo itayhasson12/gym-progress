@@ -1,0 +1,14 @@
+{
+  "name": "gym-progress-push",
+  "private": true,
+  "description": "Rest-timer push notifications for Gym Progress (Cloudflare Worker, free plan).",
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc -p .",
+    "vapid-keys": "node scripts/make-vapid-keys.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.163.0"
+  }
+}
