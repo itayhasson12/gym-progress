@@ -19,6 +19,7 @@ import {
   addSet,
   addTodayOnly,
   DEFAULT_REST_SEC,
+  deleteFinishedSession,
   discardSession,
   finishSession,
   getActiveProgram,
@@ -135,6 +136,17 @@ function FinishedSession({ kind, view }: { kind: WorkoutKind; view: SessionView 
       )}
       {kind === 'weights' && <SessionPhotos sessionId={session.id} />}
       {kind === 'weights' && session.loggedAt === undefined && <StartStretches finishedAt={session.finishedAt!} />}
+      <button
+        type="button"
+        className="button-destructive button-block delete-session"
+        onClick={() => {
+          const name = view.workout?.name ?? 'this workout';
+          if (!window.confirm(`Delete ${name} from ${formatDay(session.startedAt)}? Its sets are removed from your history, weeks and stats. Photos stay. This can't be undone.`)) return;
+          act(deleteFinishedSession(db, session.id).then(() => navigate(`#/${kind}`)));
+        }}
+      >
+        Delete session
+      </button>
     </>
   );
 }

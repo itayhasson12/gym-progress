@@ -598,7 +598,8 @@ a.button-plain {
   font-size: 20px;
   cursor: pointer;
 }
-.archive-workout {
+.archive-workout,
+.delete-session {
   margin-top: 32px;
 }
 
