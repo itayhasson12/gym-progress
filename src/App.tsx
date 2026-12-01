@@ -5,6 +5,7 @@ import { UpdateBanner } from './components/UpdateBanner';
 import type { Id, WorkoutKind } from './db/types';
 import { CompareScreen, PhotoScreen } from './progress/PhotoScreens';
 import { ProgressScreen } from './progress/ProgressScreen';
+import { WeekScreen } from './progress/WeekScreens';
 import { Settings } from './screens/Settings';
 import { ArchivedProgramScreen, ProgramsScreen } from './workouts/ProgramsScreen';
 import { SessionScreen } from './workouts/SessionScreen';
@@ -19,6 +20,7 @@ type Route =
   | { screen: 'session'; kind: WorkoutKind; id: Id }
   | { screen: 'progress' }
   | { screen: 'photo'; id: Id }
+  | { screen: 'week'; start: string }
   | { screen: 'compare'; id?: Id }
   | { screen: 'settings' };
 
@@ -35,12 +37,13 @@ const KINDS: readonly WorkoutKind[] = ['weights', 'abs'];
 /**
  * Routes live in the URL hash, which needs no server-side routing:
  * #/weights, #/weights/session/<id>, #/abs/workout/<id>, #/weights/programs,
- * #/progress/photo/<id>, #/progress/compare/<id?>, ...
+ * #/progress/photo/<id>, #/progress/compare/<id?>, #/progress/week/<YYYY-MM-DD>, ...
  */
 function readRoute(): Route {
   const [first, second, third] = window.location.hash.replace(/^#\/?/, '').split('/');
   if (first === 'progress') {
     if (second === 'photo' && third) return { screen: 'photo', id: decodeURIComponent(third) };
+    if (second === 'week' && third && /^\d{4}-\d{2}-\d{2}$/.test(third)) return { screen: 'week', start: third };
     if (second === 'compare') return { screen: 'compare', id: third ? decodeURIComponent(third) : undefined };
     return { screen: 'progress' };
   }
@@ -110,6 +113,8 @@ function renderScreen(route: Route): ReactNode {
       return <ProgressScreen />;
     case 'photo':
       return <PhotoScreen key={route.id} photoId={route.id} />;
+    case 'week':
+      return <WeekScreen key={route.start} start={route.start} />;
     case 'compare':
       return <CompareScreen key={route.id ?? ''} firstId={route.id} />;
     case 'settings':

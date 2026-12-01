@@ -126,7 +126,18 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
   photo" (linked by `sessionId`). Photos can be deleted (after a confirmation).
   Side-by-side compare of any two photos (older on the left, with that week's body weight).
 - **Weekly view**: one card per week (Sun–Sat): sessions done, per-exercise
-  changes vs previous week, body weight delta, photos. Computed, not stored.
+  changes vs previous week, body weight delta, photos. Computed, not stored
+  (`src/progress/weeks.ts`). Weeks with no session, body weight or photo are skipped;
+  the current week is always shown once there's any data. Tapping a card opens the
+  week (`#/progress/week/<Sunday>`).
+  - Sessions count in the week they started; only finished ones.
+  - Per exercise (by `exerciseId`): the week's best session of it (heaviest set, then
+    total reps/seconds) is compared with the best of the **last earlier week it was
+    done** (not only the week right before; the card says "vs week of …" then).
+    Heavier top set → `+2.5 kg`; same top set → total reps/seconds change; else `=`;
+    never done before → `new`. Bodyweight: `null` counts as 0 added load.
+  - Body weight: that week's entry and its change vs the previous entry.
+  - Photos: in the week they were **taken** (`takenAt`), not when they were added.
 
 ## Backup (MVP, required)
 
@@ -151,8 +162,8 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
 - iOS can't save a file without a tap, so backups can't be fully automatic. On the first
   open after a week closes (Saturday 23:59) with data not yet in a backup (counted from when it was entered, so backfilled
   sessions, photos and body weights count), a banner offers
-  a one-tap backup ("Later" hides it until the next launch). Phase 5 adds the weekly
-  summary to it. Settings shows "last backup: N days ago".
+  a one-tap backup ("Later" hides it until the next launch). It shows the closed
+  week's summary line and opens that week when tapped. Settings shows "last backup: N days ago".
 - Photos live only in the app's storage (IndexedDB) and in backups; a web app can't keep
   a reference to a photo in the iPhone library.
 
