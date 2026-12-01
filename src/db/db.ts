@@ -35,6 +35,10 @@ export type GymDb = Dexie & {
 // need changing, plus a test in db.test.ts that seeds a database at the old
 // version, opens it with the new code and checks that nothing was lost.
 // Primary keys are UUID strings that we generate (not auto-increment).
+// Adding an optional, non-indexed field (as Phase 2 did with
+// Exercise.bodyweight, WorkoutExercise.clonedFromId and SetLog.doneAt) doesn't
+// change the IndexedDB schema and needs no new version, as long as older rows
+// without the field still read correctly.
 
 /** Version 1 (Phase 1). */
 export const SCHEMA_V1 = {

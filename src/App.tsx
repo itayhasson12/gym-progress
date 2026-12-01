@@ -1,22 +1,46 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { AbsIcon, DumbbellIcon, GearIcon, ProgressIcon } from './components/Icons';
 import { UpdateBanner } from './components/UpdateBanner';
+import type { Id, WorkoutKind } from './db/types';
 import { Settings } from './screens/Settings';
+import { ArchivedProgramScreen, ProgramsScreen } from './workouts/ProgramsScreen';
+import { SessionScreen } from './workouts/SessionScreen';
+import { WorkoutEditor } from './workouts/WorkoutEditor';
+import { WorkoutsScreen } from './workouts/WorkoutsScreen';
 
-const ROUTES = ['weights', 'abs', 'progress', 'settings'] as const;
-type Route = (typeof ROUTES)[number];
+type Route =
+  | { screen: 'workouts'; kind: WorkoutKind }
+  | { screen: 'programs'; kind: WorkoutKind }
+  | { screen: 'program'; kind: WorkoutKind; id: Id }
+  | { screen: 'workout'; kind: WorkoutKind; id: Id }
+  | { screen: 'session'; kind: WorkoutKind; id: Id }
+  | { screen: 'progress' }
+  | { screen: 'settings' };
 
 // Stretches and Runs get their tabs when they're built (Phase 6).
 const TABS = [
-  { route: 'weights', label: 'Weights', Icon: DumbbellIcon },
-  { route: 'abs', label: 'Abs', Icon: AbsIcon },
-  { route: 'progress', label: 'Progress', Icon: ProgressIcon },
+  { tab: 'weights', label: 'Weights', Icon: DumbbellIcon },
+  { tab: 'abs', label: 'Abs', Icon: AbsIcon },
+  { tab: 'progress', label: 'Progress', Icon: ProgressIcon },
 ] as const;
+type Tab = (typeof TABS)[number]['tab'];
 
-/** Routes live in the URL hash (#/abs), which needs no server-side routing. */
+const KINDS: readonly WorkoutKind[] = ['weights', 'abs'];
+
+/**
+ * Routes live in the URL hash, which needs no server-side routing:
+ * #/weights, #/weights/session/<id>, #/abs/workout/<id>, #/weights/programs, ...
+ */
 function readRoute(): Route {
-  const hash = window.location.hash.replace(/^#\/?/, '');
-  return ROUTES.find((route) => route === hash) ?? 'weights';
+  const [first, second, third] = window.location.hash.replace(/^#\/?/, '').split('/');
+  if (first === 'progress') return { screen: 'progress' };
+  if (first === 'settings') return { screen: 'settings' };
+  const kind = KINDS.find((k) => k === first) ?? 'weights';
+  if (second === 'programs') return { screen: 'programs', kind };
+  if (third && (second === 'program' || second === 'workout' || second === 'session')) {
+    return { screen: second, kind, id: decodeURIComponent(third) };
+  }
+  return { screen: 'workouts', kind };
 }
 
 function useHashRoute(): Route {
@@ -32,22 +56,22 @@ function useHashRoute(): Route {
   return route;
 }
 
+function tabOf(route: Route): Tab {
+  if (route.screen === 'settings' || route.screen === 'progress') return 'progress'; // Settings lives under Progress
+  return route.kind === 'abs' ? 'abs' : 'weights';
+}
+
 export function App() {
   const route = useHashRoute();
-  const activeTab = route === 'settings' ? 'progress' : route; // Settings lives under Progress
+  const activeTab = tabOf(route);
 
   return (
     <div className="app">
       <main className="screen">{renderScreen(route)}</main>
       <UpdateBanner />
       <nav className="tabbar" aria-label="Sections">
-        {TABS.map(({ route: tab, label, Icon }) => (
-          <a
-            key={tab}
-            className="tab"
-            href={`#/${tab}`}
-            aria-current={activeTab === tab ? 'page' : undefined}
-          >
+        {TABS.map(({ tab, label, Icon }) => (
+          <a key={tab} className="tab" href={`#/${tab}`} aria-current={activeTab === tab ? 'page' : undefined}>
             <Icon />
             <span>{label}</span>
           </a>
@@ -58,15 +82,17 @@ export function App() {
 }
 
 function renderScreen(route: Route): ReactNode {
-  switch (route) {
-    case 'weights':
-      return (
-        <Placeholder title="Weights" text="Your workouts will show up here." phase="Phase 2" />
-      );
-    case 'abs':
-      return (
-        <Placeholder title="Abs" text="Your abs workouts will show up here." phase="Phase 2" />
-      );
+  switch (route.screen) {
+    case 'workouts':
+      return <WorkoutsScreen key={route.kind} kind={route.kind} />;
+    case 'programs':
+      return <ProgramsScreen kind={route.kind} />;
+    case 'program':
+      return <ArchivedProgramScreen kind={route.kind} programId={route.id} />;
+    case 'workout':
+      return <WorkoutEditor key={route.id} kind={route.kind} workoutId={route.id} />;
+    case 'session':
+      return <SessionScreen key={route.id} kind={route.kind} sessionId={route.id} />;
     case 'progress':
       return (
         <Placeholder

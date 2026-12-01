@@ -24,15 +24,23 @@ Weights, Abs and Stretches share one generic "workout" implementation, parameter
 - List of workout templates by name (e.g. A1, B1, Legs 1), user-ordered.
 - Tap a workout to expand its exercises. Each exercise shows its target
   (e.g. `3 × 5–8`) and last session's actual sets as the prefill.
-- Starting a session creates a new session log prefilled from the last session
-  of that workout. User edits weight/reps per set.
+- A session exists only after tapping **Start** (one open session per kind). Its sets
+  start empty; last time's values are shown as **placeholders**, never saved by
+  themselves. Ticking a set with empty fields copies the placeholder in (one tap to
+  repeat last week). User edits weight/reps per set.
+- **Finish** keeps only ticked sets (and the exercises that have some). A session with
+  nothing ticked is discarded, never saved. A session left open for 12h is closed
+  the same way (saved with its ticked sets, or discarded).
   Example entry: `Pull-up 3 × 5–8 | bodyweight — 8, 8, 5 | note`.
   Default: one weight applied to all sets, editable per set.
 - **Rest time**: each exercise in a workout has a recommended rest (e.g. 90s, 3:00),
   shown next to the target. Editable from the template or inline during a session;
   either way it updates the template and carries over, like the exercise note.
-  Each set row has a ✓; ticking it starts a rest countdown (shared Timer) from the
-  exercise's restSec. Tapping the countdown dismisses it.
+  Each set row has a ✓; ticking it stores `doneAt` and starts a rest countdown (shared
+  Timer) from the exercise's restSec (default 90s, also for today-only exercises).
+  The countdown is derived from `doneAt`, so it survives a relaunch. Tapping it dismisses it.
+- **Bodyweight exercises** (flag on the exercise): the weight is the added load,
+  +10 belt = 10, assisted by 20 = −20, plain bodyweight = null (0 typed = null).
 - **Exercise note**: persistent, carries over to following weeks until edited.
 - **Session note**: belongs to that session only.
 - Manage templates: add / rename / reorder / archive workouts and exercises.
@@ -52,8 +60,9 @@ and history are tracked per exercise, so they survive any template change.
   the old program is archived and still browsable. One active program per kind.
 - **Today-only change** (machine taken): in a session, swap or add an exercise
   without touching the template.
-- **Prefill rule**: last log of that exercise in the same workout; fallback to the
-  last log of that exercise anywhere; else empty.
+- **Prefill rule** (placeholders): last finished log of that template slot, following
+  `clonedFromId` back through "Start new program" copies; fallback to the last log of
+  that exercise anywhere; else empty.
 
 ## Timer (shared)
 
@@ -110,15 +119,17 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
 ```
 programs:         id, name, kind ('weights'|'abs'|'stretches'), active, createdAt, archivedAt?
 workouts:         id, programId, name, order, archived
-exercises:        id, name, measure ('reps'|'seconds'), perSide (default false), archived     (global library)
+exercises:        id, name, measure ('reps'|'seconds'), perSide (default false), bodyweight?, archived
+                  (global library)
 workoutExercises: id, workoutId, exerciseId, order, targetSets, repMin?, repMax?,
-                  targetSeconds?, restSec?, note, archived
+                  targetSeconds?, restSec?, note, archived, clonedFromId?
 sessions:         id, workoutId, startedAt, finishedAt? (unset = in progress), note
 sessionExercises: id, sessionId, exerciseId, workoutExerciseId (null = today-only),
                   exerciseName, order, targetSets?, repMin?, repMax?, targetSeconds?,
                   restSec?, note
 setLogs:          id, sessionExerciseId, sessionId, exerciseId, setIndex,
-                  weightKg (null = bodyweight), reps?, seconds?, side ('L'|'R', null = not per side)
+                  weightKg (null = bodyweight), reps?, seconds?, side ('L'|'R', null = not per side),
+                  doneAt? (tick time; only unticked while the session is open)
 bodyWeights:      id, date, kg
 photos:           id, takenAt, sessionId?, blob, thumb
 runs:             id, date, distanceKm, durationSec, note        (later)

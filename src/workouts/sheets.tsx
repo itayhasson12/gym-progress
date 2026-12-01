@@ -1,0 +1,272 @@
+import { useState } from 'react';
+import { act, Field, Sheet } from '../components/ui';
+import { db } from '../db/db';
+import type { Exercise, Measure, WorkoutKind } from '../db/types';
+import { formatDuration, formatNumber, parseDuration, parseNumber } from '../lib/format';
+import { useLive } from '../lib/useLive';
+import { createExercise, listExercises, type SlotTarget } from './repo';
+
+/** Pick an exercise from the global library, or create a new one. */
+export function ExercisePicker(props: {
+  kind: WorkoutKind;
+  title: string;
+  onPick: (exercise: Exercise) => void;
+  onClose: () => void;
+}) {
+  const exercises = useLive(() => listExercises(db), []);
+  const [query, setQuery] = useState('');
+  const [measure, setMeasure] = useState<Measure>('reps');
+  const [bodyweight, setBodyweight] = useState(props.kind === 'abs');
+
+  const q = query.trim().toLocaleLowerCase();
+  const matches = (exercises ?? []).filter((e) => e.name.toLocaleLowerCase().includes(q));
+  const exact = matches.some((e) => e.name.toLocaleLowerCase() === q);
+
+  const create = () =>
+    act(async () => {
+      props.onPick(await createExercise(db, { name: query, measure, bodyweight }));
+    });
+
+  return (
+    <Sheet title={props.title} onClose={props.onClose}>
+      <input
+        className="text-field"
+        type="search"
+        dir="auto"
+        autoFocus
+        placeholder="Search or type a new name"
+        aria-label="Exercise name"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+
+      {q !== '' && !exact && (
+        <div className="create-box">
+          <p className="create-box-title">
+            New exercise: <bdi>{query.trim()}</bdi>
+          </p>
+          <div className="segmented" role="radiogroup" aria-label="Measured in">
+            {(['reps', 'seconds'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={measure === m}
+                className="segment"
+                onClick={() => setMeasure(m)}
+              >
+                {m === 'reps' ? 'Reps' : 'Seconds'}
+              </button>
+            ))}
+          </div>
+          <label className="check-row">
+            <input type="checkbox" checked={bodyweight} onChange={(e) => setBodyweight(e.target.checked)} />
+            Bodyweight exercise (weight = added load)
+          </label>
+          <button type="button" className="button-primary button-block" onClick={create}>
+            Create
+          </button>
+        </div>
+      )}
+
+      <ul className="list picker-list">
+        {matches.map((exercise) => (
+          <li key={exercise.id}>
+            <button type="button" className="list-row list-button" onClick={() => props.onPick(exercise)}>
+              <span dir="auto">{exercise.name}</span>
+              <span className="list-value">
+                {exercise.measure === 'seconds' ? 'Seconds' : 'Reps'}
+                {exercise.bodyweight ? ' · BW' : ''}
+              </span>
+            </button>
+          </li>
+        ))}
+        {exercises && matches.length === 0 && q === '' && (
+          <li className="list-row list-empty">No exercises yet. Type a name to create one.</li>
+        )}
+      </ul>
+    </Sheet>
+  );
+}
+
+export function defaultTarget(kind: WorkoutKind, measure: Measure): SlotTarget {
+  if (measure === 'seconds') return { targetSets: 3, targetSeconds: 30, restSec: 60, note: '' };
+  if (kind === 'abs') return { targetSets: 3, repMin: 12, repMax: 15, restSec: 60, note: '' };
+  return { targetSets: 3, repMin: 8, repMax: 12, restSec: 90, note: '' };
+}
+
+const numText = (n: number | undefined) => (n === undefined ? '' : formatNumber(n));
+
+/** Edit one exercise slot of a template: target, rest, note, and the exercise itself. */
+export function SlotEditor(props: {
+  exercise: Exercise;
+  initial: SlotTarget;
+  isNew: boolean;
+  onSave: (target: SlotTarget, exercise: { name: string; bodyweight: boolean }) => void;
+  onRemove?: () => void;
+  onClose: () => void;
+}) {
+  const { exercise, initial } = props;
+  const [name, setName] = useState(exercise.name);
+  const [bodyweight, setBodyweight] = useState(exercise.bodyweight ?? false);
+  const [sets, setSets] = useState(numText(initial.targetSets));
+  const [repMin, setRepMin] = useState(numText(initial.repMin));
+  const [repMax, setRepMax] = useState(numText(initial.repMax));
+  const [seconds, setSeconds] = useState(numText(initial.targetSeconds));
+  const [rest, setRest] = useState(initial.restSec === undefined ? '' : formatDuration(initial.restSec));
+  const [note, setNote] = useState(initial.note);
+
+  const restSec = parseDuration(rest);
+  const targetSets = parseNumber(sets);
+  const invalid =
+    name.trim() === '' ||
+    targetSets === undefined ||
+    targetSets < 1 ||
+    !Number.isInteger(targetSets) ||
+    Number.isNaN(restSec);
+
+  const save = () => {
+    const whole = (t: string) => {
+      const n = parseNumber(t);
+      return n === undefined ? undefined : Math.max(0, Math.round(n));
+    };
+    let min = whole(repMin);
+    let max = whole(repMax);
+    if (min !== undefined && max !== undefined && max < min) [min, max] = [max, min];
+    props.onSave(
+      {
+        targetSets: targetSets!,
+        ...(exercise.measure === 'seconds'
+          ? { targetSeconds: whole(seconds) }
+          : { repMin: min ?? max, repMax: max ?? min }),
+        restSec,
+        note: note.trim(),
+      },
+      { name: name.trim(), bodyweight },
+    );
+  };
+
+  return (
+    <Sheet
+      title={props.isNew ? 'Add exercise' : 'Edit exercise'}
+      submitLabel={props.isNew ? 'Add' : 'Save'}
+      submitDisabled={invalid}
+      onSubmit={save}
+      onClose={props.onClose}
+    >
+      <Field label="Exercise" hint="Renaming changes it everywhere from now on. Past sessions keep the old name.">
+        <input className="text-field" dir="auto" value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <label className="check-row">
+        <input type="checkbox" checked={bodyweight} onChange={(e) => setBodyweight(e.target.checked)} />
+        Bodyweight exercise (weight = added load)
+      </label>
+
+      <div className="field-grid">
+        <Field label="Sets">
+          <input className="text-field" inputMode="numeric" value={sets} onChange={(e) => setSets(e.target.value)} />
+        </Field>
+        {exercise.measure === 'seconds' ? (
+          <Field label="Seconds per set">
+            <input
+              className="text-field"
+              inputMode="numeric"
+              value={seconds}
+              onChange={(e) => setSeconds(e.target.value)}
+            />
+          </Field>
+        ) : (
+          <>
+            <Field label="Reps min">
+              <input
+                className="text-field"
+                inputMode="numeric"
+                value={repMin}
+                onChange={(e) => setRepMin(e.target.value)}
+              />
+            </Field>
+            <Field label="Reps max">
+              <input
+                className="text-field"
+                inputMode="numeric"
+                value={repMax}
+                onChange={(e) => setRepMax(e.target.value)}
+              />
+            </Field>
+          </>
+        )}
+      </div>
+
+      <Field label="Rest" hint="e.g. 90, 1:30 or 3:00. Empty = 1:30.">
+        <input
+          className={`text-field${Number.isNaN(restSec) ? ' field-invalid' : ''}`}
+          inputMode="text"
+          placeholder="1:30"
+          value={rest}
+          onChange={(e) => setRest(e.target.value)}
+        />
+      </Field>
+
+      <Field label="Exercise note" hint="Stays with this exercise until you change it.">
+        <textarea className="text-field" dir="auto" rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
+      </Field>
+
+      {props.onRemove && (
+        <button type="button" className="button-destructive button-block" onClick={props.onRemove}>
+          Remove from workout
+        </button>
+      )}
+    </Sheet>
+  );
+}
+
+/** Edit the rest time of an exercise during a session. */
+export function RestSheet(props: { initialSec: number; onSave: (sec: number) => void; onClose: () => void }) {
+  const [text, setText] = useState(formatDuration(props.initialSec));
+  const sec = parseDuration(text);
+  const valid = sec !== undefined && !Number.isNaN(sec) && sec > 0;
+  return (
+    <Sheet title="Rest time" onClose={props.onClose} submitDisabled={!valid} onSubmit={() => props.onSave(sec!)}>
+      <div className="chips">
+        {[60, 90, 120, 180, 240].map((s) => (
+          <button key={s} type="button" className="chip" aria-pressed={sec === s} onClick={() => setText(formatDuration(s))}>
+            {formatDuration(s)}
+          </button>
+        ))}
+      </div>
+      <Field label="Rest" hint="Also updates the workout, so it carries over to next time.">
+        <input
+          className={`text-field${valid ? '' : ' field-invalid'}`}
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+      </Field>
+    </Sheet>
+  );
+}
+
+/** Edit a note (exercise note or session note). */
+export function NoteSheet(props: {
+  title: string;
+  initial: string;
+  hint: string;
+  onSave: (note: string) => void;
+  onClose: () => void;
+}) {
+  const [note, setNote] = useState(props.initial);
+  return (
+    <Sheet title={props.title} onClose={props.onClose} onSubmit={() => props.onSave(note.trim())}>
+      <Field label="Note" hint={props.hint}>
+        <textarea
+          className="text-field"
+          dir="auto"
+          rows={4}
+          autoFocus
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </Field>
+    </Sheet>
+  );
+}
