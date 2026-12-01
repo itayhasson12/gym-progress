@@ -45,6 +45,10 @@ Weights, Abs and Stretches share one generic "workout" implementation, parameter
 - **Session note**: belongs to that session only.
 - Manage templates: add / rename / reorder / archive workouts and exercises.
   Archiving never deletes history.
+- **Log past session** (e.g. the weeks before the app; a small link under the workout
+  list): pick a workout and an earlier day; the session is dated that day (noon), with placeholders from the session before
+  that day, no rest timer, and **Save** finishes it on that day (`finishedAt` =
+  `startedAt`). `loggedAt` records when it was entered. Same one-open-session rule.
 
 ## Changing workouts
 
@@ -113,11 +117,29 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
 
 ## Backup (MVP, required)
 
-- Export: one file (JSON + photos, zip) shared via the iOS share sheet
-  (`navigator.share` with files) so it can be saved to iCloud Drive / Files.
-- Import: restore from that file (replace all, with confirmation).
-- On the first open after a week closes, show the weekly summary and prompt
-  to export a backup. Show "last backup: N days ago" in settings.
+- Export: one file, always named `gym-progress-backup.zip`, shared via the iOS share sheet
+  (`navigator.share` with files) so it can be saved to iCloud Drive / Files; a plain
+  download where file sharing isn't supported. It counts as backed up (`meta.lastBackupAt`,
+  `meta.lastBackupCounts`) only once the share completes.
+- The app can't see or delete saved files. The fixed name makes iOS ask "Replace" /
+  "Keep Both" when saving to the same folder. If a backup has fewer history rows
+  (sessions, sets, body weights, photos, runs) than the last saved one, the app warns
+  first and says to choose Keep Both, so a phone that lost data can't overwrite the last
+  good backup.
+- Format: an uncompressed zip (hand-written, `src/lib/zip.ts`, no dependency) with
+  `backup.json` (`format`, `formatVersion`, `schemaVersion` = `db.verno`, `exportedAt`,
+  every table's rows) plus one file per Blob field under `files/<table>/` (photos,
+  thumbnails), referenced from the row as `{ "$blob": path, "type": mime }`.
+- Import (Settings → Restore): the whole file is checked first (format, versions, keys,
+  every file's CRC), then all tables are replaced in one transaction, with confirmation.
+  Backups from a newer app are refused. Older schema versions must be upgraded on import
+  the same way `db.ts` upgrades the database.
+- iOS can't save a file without a tap, so backups can't be fully automatic. On the first
+  open after a week closes (Saturday 23:59) with data not yet in a backup, a banner offers
+  a one-tap backup ("Later" hides it until the next launch). Phase 5 adds the weekly
+  summary to it. Settings shows "last backup: N days ago".
+- Photos live only in the app's storage (IndexedDB) and in backups; a web app can't keep
+  a reference to a photo in the iPhone library.
 
 ## Data model (Dexie)
 
@@ -128,7 +150,8 @@ exercises:        id, name, measure ('reps'|'seconds'), perSide (default false),
                   (global library)
 workoutExercises: id, workoutId, exerciseId, order, targetSets, repMin?, repMax?,
                   targetSeconds?, restSec?, note, archived, clonedFromId?
-sessions:         id, workoutId, startedAt, finishedAt? (unset = in progress), note
+sessions:         id, workoutId, startedAt, finishedAt? (unset = in progress), note,
+                  loggedAt? (only on a past session entered later)
 sessionExercises: id, sessionId, exerciseId, workoutExerciseId (null = today-only),
                   exerciseName, order, targetSets?, repMin?, repMax?, targetSeconds?,
                   restSec?, note

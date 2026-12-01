@@ -1,4 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { getLastBackupAt, readBackup, restoreBackup } from '../backup/backup';
+import { EXPORT_LABELS, useBackupExport } from '../backup/useBackupExport';
 import { ChevronLeftIcon } from '../components/Icons';
 import { DB_NAME, db } from '../db/db';
 import {
@@ -8,7 +10,10 @@ import {
   testRestAlert,
   type RestAlertStatus,
 } from '../lib/restAlerts';
+import { formatDay } from '../lib/format';
 import { getStorageStatus, type StorageStatus } from '../lib/storage';
+import { useLive } from '../lib/useLive';
+import { daysBetween } from '../lib/week';
 import { act } from '../components/ui';
 
 const buildTime = new Intl.DateTimeFormat('en-GB', {
@@ -100,6 +105,8 @@ export function Settings() {
       </header>
       <h1 className="screen-title">Settings</h1>
 
+      <BackupSection />
+
       <h2 className="section-title">This install</h2>
       <ul className="list">
         <Row label="Running as" value={standalone ? 'Home Screen app' : 'Browser tab'} />
@@ -127,6 +134,100 @@ export function Settings() {
         <Row label="Build" value={buildTime} />
         <Row label="Database" value={`${DB_NAME}, schema v${db.verno}`} />
       </ul>
+    </>
+  );
+}
+
+function describeLastBackup(at: number | undefined): string {
+  if (at === undefined) return 'Never';
+  const days = daysBetween(at, Date.now());
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return `${days} days ago`;
+}
+
+/** Save everything to one .zip via the share sheet, or replace everything from one. */
+function BackupSection() {
+  const lastBackupAt = useLive(async () => (await getLastBackupAt(db)) ?? null, []);
+  const { step, run } = useBackupExport();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [restoring, setRestoring] = useState(false);
+
+  const restore = (file: File) =>
+    act(async () => {
+      setRestoring(true);
+      try {
+        const backup = await readBackup(db, file);
+        const sessions = backup.counts.sessions ?? 0;
+        const photos = backup.counts.photos ?? 0;
+        const ok = window.confirm(
+          `Replace ALL data on this phone with the backup from ${formatDay(backup.exportedAt)}?
+
+` +
+            `It has ${sessions} ${sessions === 1 ? 'workout' : 'workouts'} and ${photos} ${photos === 1 ? 'photo' : 'photos'}. ` +
+            'Anything on this phone that is not in that backup will be lost.',
+        );
+        if (!ok) return;
+        await restoreBackup(db, backup);
+        window.alert('Backup restored.');
+        window.location.reload(); // start clean with the restored data
+      } finally {
+        setRestoring(false);
+      }
+    });
+
+  return (
+    <>
+      <h2 className="section-title">Backup</h2>
+      <ul className="list">
+        <Row
+          label="Last backup"
+          value={lastBackupAt === undefined ? '…' : describeLastBackup(lastBackupAt ?? undefined)}
+        />
+        <Row
+          label="Save all data"
+          value={
+            <button
+              type="button"
+              className="button-plain row-button"
+              disabled={step === 'working'}
+              onClick={run}
+            >
+              {EXPORT_LABELS[step]}
+            </button>
+          }
+        />
+        <Row
+          label="Restore"
+          value={
+            <button
+              type="button"
+              className="button-plain row-button destructive-text"
+              disabled={restoring}
+              onClick={() => fileInput.current?.click()}
+            >
+              {restoring ? 'Reading…' : 'From file…'}
+            </button>
+          }
+        />
+      </ul>
+      <input
+        ref={fileInput}
+        type="file"
+        accept=".zip,application/zip"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = ''; // picking the same file again still triggers
+          if (file) restore(file);
+        }}
+      />
+      <p className="section-footer">
+        One .zip with all workouts, notes and photos. In the share sheet choose Save to Files, then
+        iCloud Drive. Save it to the same folder each time and iOS offers to replace the old one.
+        After each week closes (Saturday 23:59) the app asks for a new one. Restoring replaces
+        everything on this phone.
+      </p>
     </>
   );
 }

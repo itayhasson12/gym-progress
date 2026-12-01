@@ -378,3 +378,48 @@ describe('in-session changes', () => {
     expect((await loadSessionView(db, session.id))!.exercises[0]!.sets[0]!.weightKg).toBe(60);
   });
 });
+
+describe('past sessions (logged later)', () => {
+  const DAY = 24 * HOUR;
+
+  it('is dated on its day, uses the sessions before it for placeholders, and saves on that day', async () => {
+    const { workout, bench } = await setup();
+    const now = T + 30 * DAY;
+    // Live sessions 20 and 10 days ago.
+    await doSession(workout, T + 10 * DAY, new Map([[bench.id, [{ weightKg: 60, reps: 5 }]]]));
+    await doSession(workout, T + 20 * DAY, new Map([[bench.id, [{ weightKg: 70, reps: 5 }]]]));
+
+    // Log a session for day 15, between them.
+    const past = await startSession(db, workout.id, now, T + 15 * DAY);
+    expect(past).toMatchObject({ startedAt: T + 15 * DAY, loggedAt: now });
+    const view = (await loadSessionView(db, past.id))!;
+    const benchEx = view.exercises.find((e) => e.se.exerciseId === bench.id)!;
+    expect(benchEx.previous?.sets[0]?.weightKg).toBe(60); // day 10, not the newer day 20
+
+    await setWeight(db, benchEx.sets[0]!.id, 65);
+    await setAmount(db, benchEx.sets[0]!.id, 'reps', 6);
+    await tickSet(db, benchEx.sets[0]!.id, undefined, now + 1000);
+    expect(await finishSession(db, past.id, now + 2000)).toBe('saved');
+
+    const saved = (await db.sessions.get(past.id))!;
+    expect(saved.finishedAt).toBe(T + 15 * DAY);
+    const logs = await db.setLogs.where('sessionId').equals(past.id).toArray();
+    expect(logs.map((l) => l.doneAt)).toEqual([T + 15 * DAY]);
+
+    // A new live session still gets the newest (day 20) values.
+    const live = await startSession(db, workout.id, now + 3000);
+    const liveBench = (await loadSessionView(db, live.id))!.exercises.find((e) => e.se.exerciseId === bench.id)!;
+    expect(liveBench.previous?.sets[0]?.weightKg).toBe(70);
+  });
+
+  it('is not closed as stale while being entered, and cannot be in the future', async () => {
+    const { workout } = await setup();
+    const now = T + 30 * DAY;
+    const past = await startSession(db, workout.id, now, T);
+    await closeStaleSessions(db, now + HOUR);
+    expect(await db.sessions.get(past.id)).toBeDefined();
+    await closeStaleSessions(db, now + STALE_SESSION_MS + 1);
+    expect(await db.sessions.get(past.id)).toBeUndefined(); // nothing ticked: discarded
+    await expect(startSession(db, workout.id, now, now + DAY)).rejects.toThrow(/future/);
+  });
+});
