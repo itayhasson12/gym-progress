@@ -306,7 +306,7 @@ export function WorkoutCard(props: {
                   </div>
                   {previous && (
                     <div className="slot-prev" dir="ltr">
-                      {summarizeSets(previous.sets, measure, exercise?.bodyweight ?? false)}
+                      {summarizeSets(previous.sets, measure, exercise?.bodyweight ?? false, exercise?.weightUnit ?? 'kg')}
                     </div>
                   )}
                   {slot.note && (

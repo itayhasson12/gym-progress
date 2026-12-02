@@ -78,7 +78,7 @@ async function setup() {
 async function doSession(
   workout: Workout,
   at: number,
-  values: Map<string, { weightKg: number | null; reps: number }[]>,
+  values: Map<string, { weight: number | null; reps: number }[]>,
 ) {
   const session = await startSession(db, workout.id, at);
   const view = (await loadSessionView(db, session.id))!;
@@ -87,7 +87,7 @@ async function doSession(
     for (const [i, set] of ex.sets.entries()) {
       const v = wanted[i];
       if (!v) continue;
-      await setWeight(db, set.id, v.weightKg);
+      await setWeight(db, set.id, v.weight);
       await setAmount(db, set.id, 'reps', v.reps);
       expect(await tickSet(db, set.id, undefined, at + i)).toBe(true);
     }
@@ -156,7 +156,7 @@ describe('sessions', () => {
     expect(view.exercises[0]!.sets).toHaveLength(3);
     expect(view.exercises[1]!.sets).toHaveLength(2);
     for (const set of view.exercises[0]!.sets) {
-      expect(set.weightKg).toBeNull();
+      expect(set.weight).toBeNull();
       expect(set.reps).toBeUndefined();
       expect(set.doneAt).toBeUndefined();
     }
@@ -190,7 +190,7 @@ describe('sessions', () => {
     expect(after.exercises).toHaveLength(1);
     expect(after.exercises[0]!.se.exerciseId).toBe(bench.id);
     expect(after.exercises[0]!.sets).toHaveLength(1);
-    expect(after.exercises[0]!.sets[0]).toMatchObject({ weightKg: 60, reps: 8, setIndex: 0, doneAt: T + 1 });
+    expect(after.exercises[0]!.sets[0]).toMatchObject({ weight: 60, reps: 8, setIndex: 0, doneAt: T + 1 });
   });
 
   it('a session with nothing ticked is discarded, not saved', async () => {
@@ -206,18 +206,18 @@ describe('sessions', () => {
 
   it('finished sessions cannot be changed or discarded', async () => {
     const { workout, bench } = await setup();
-    const session = await doSession(workout, T, new Map([[bench.id, [{ weightKg: 60, reps: 8 }]]]));
+    const session = await doSession(workout, T, new Map([[bench.id, [{ weight: 60, reps: 8 }]]]));
     const set = (await db.setLogs.where('sessionId').equals(session.id).first())!;
     await expect(setWeight(db, set.id, 100)).rejects.toThrow();
     await expect(untickSet(db, set.id)).rejects.toThrow();
     await expect(discardSession(db, session.id)).rejects.toThrow();
-    expect((await db.setLogs.get(set.id))?.weightKg).toBe(60);
+    expect((await db.setLogs.get(set.id))?.weight).toBe(60);
   });
 
   it('deletes a finished session on request; photos stay, the workout becomes deletable', async () => {
     const { workout, bench, pullUp } = await setup();
-    const keep = await doSession(workout, T, new Map([[bench.id, [{ weightKg: 60, reps: 8 }]]]));
-    const mistake = await doSession(workout, T + 24 * HOUR, new Map([[bench.id, [{ weightKg: 100, reps: 1 }]], [pullUp.id, [{ weightKg: null, reps: 5 }]]]));
+    const keep = await doSession(workout, T, new Map([[bench.id, [{ weight: 60, reps: 8 }]]]));
+    const mistake = await doSession(workout, T + 24 * HOUR, new Map([[bench.id, [{ weight: 100, reps: 1 }]], [pullUp.id, [{ weight: null, reps: 5 }]]]));
     await db.photos.add({ id: 'ph', takenAt: T, sessionId: mistake.id, blob: new Blob(), thumb: new Blob() });
 
     await expect(deleteFinishedSession(db, (await startSession(db, workout.id, T + 48 * HOUR)).id)).rejects.toThrow();
@@ -241,9 +241,9 @@ describe('sessions', () => {
 
   it('notes deleted sessions that the last backup holds', async () => {
     const { workout, bench } = await setup();
-    const before = await doSession(workout, T, new Map([[bench.id, [{ weightKg: 60, reps: 8 }, { weightKg: 60, reps: 8 }]]]));
+    const before = await doSession(workout, T, new Map([[bench.id, [{ weight: 60, reps: 8 }, { weight: 60, reps: 8 }]]]));
     await db.meta.put({ key: 'lastBackupAt', value: T + 10 * HOUR });
-    const after = await doSession(workout, T + 24 * HOUR, new Map([[bench.id, [{ weightKg: 60, reps: 8 }]]]));
+    const after = await doSession(workout, T + 24 * HOUR, new Map([[bench.id, [{ weight: 60, reps: 8 }]]]));
     await deleteFinishedSession(db, after.id);
     expect(await db.meta.get('deletedSinceBackup')).toBeUndefined();
     await deleteFinishedSession(db, before.id);
@@ -277,10 +277,10 @@ describe('sets', () => {
     const session = await startSession(db, workout.id, T);
     const [s0, s1, s2] = (await loadSessionView(db, session.id))!.exercises[0]!.sets;
     await setWeight(db, s0!.id, 60); // all were empty
-    expect((await db.setLogs.bulkGet([s0!.id, s1!.id, s2!.id])).map((s) => s?.weightKg)).toEqual([60, 60, 60]);
+    expect((await db.setLogs.bulkGet([s0!.id, s1!.id, s2!.id])).map((s) => s?.weight)).toEqual([60, 60, 60]);
     await setWeight(db, s2!.id, 55); // a drop on the last set only
     await setWeight(db, s0!.id, 62.5);
-    expect((await db.setLogs.bulkGet([s0!.id, s1!.id, s2!.id])).map((s) => s?.weightKg)).toEqual([62.5, 62.5, 55]);
+    expect((await db.setLogs.bulkGet([s0!.id, s1!.id, s2!.id])).map((s) => s?.weight)).toEqual([62.5, 62.5, 55]);
   });
 
   it('ticking fills empty fields from the placeholder; added load 0 = bodyweight', async () => {
@@ -290,12 +290,12 @@ describe('sets', () => {
     expect(pullUp.bodyweight).toBe(true);
 
     expect(await tickSet(db, p0!.id, undefined, T)).toBe(false); // nothing to log
-    expect(await tickSet(db, p0!.id, { weightKg: 10, reps: 8 }, T)).toBe(true);
-    expect(await db.setLogs.get(p0!.id)).toMatchObject({ weightKg: 10, reps: 8, doneAt: T });
+    expect(await tickSet(db, p0!.id, { weight: 10, unit: 'kg', reps: 8 }, T)).toBe(true);
+    expect(await db.setLogs.get(p0!.id)).toMatchObject({ weight: 10, reps: 8, doneAt: T });
 
     await setWeight(db, p1!.id, 0);
-    await tickSet(db, p1!.id, { weightKg: 10, reps: 6 }, T);
-    expect(await db.setLogs.get(p1!.id)).toMatchObject({ weightKg: null, reps: 6 });
+    await tickSet(db, p1!.id, { weight: 10, unit: 'kg', reps: 6 }, T);
+    expect(await db.setLogs.get(p1!.id)).toMatchObject({ weight: null, reps: 6 });
 
     await untickSet(db, p1!.id);
     expect((await db.setLogs.get(p1!.id))?.doneAt).toBeUndefined();
@@ -310,21 +310,21 @@ describe('sets', () => {
     await setWeight(db, ex.sets[0]!.id, 70);
     await addSet(db, ex.se.id);
     const sets = (await loadSessionView(db, session.id))!.exercises[0]!.sets;
-    expect(sets.map((s) => [s.setIndex, s.weightKg])).toEqual([[0, 70], [1, 70], [2, 70], [3, 70]]);
+    expect(sets.map((s) => [s.setIndex, s.weight])).toEqual([[0, 70], [1, 70], [2, 70], [3, 70]]);
   });
 });
 
 describe('previous sets (placeholders)', () => {
   it('uses the last finished session of the same slot', async () => {
     const { workout, bench, benchSlot } = await setup();
-    await doSession(workout, T, new Map([[bench.id, [{ weightKg: 60, reps: 8 }, { weightKg: 60, reps: 7 }]]]));
-    await doSession(workout, T + 7 * 24 * HOUR, new Map([[bench.id, [{ weightKg: 62.5, reps: 8 }]]]));
+    await doSession(workout, T, new Map([[bench.id, [{ weight: 60, reps: 8 }, { weight: 60, reps: 7 }]]]));
+    await doSession(workout, T + 7 * 24 * HOUR, new Map([[bench.id, [{ weight: 62.5, reps: 8 }]]]));
 
     const prev = await previousSets(db, { workoutExerciseId: benchSlot.id, exerciseId: bench.id });
     expect(prev?.startedAt).toBe(T + 7 * 24 * HOUR);
-    expect(prev?.sets.map((s) => s.weightKg)).toEqual([62.5]);
+    expect(prev?.sets.map((s) => s.weight)).toEqual([62.5]);
     // Set 3 falls back to last time's final set.
-    expect(placeholderFor(prev, 2)?.weightKg).toBe(62.5);
+    expect(placeholderFor(prev, 2)?.weight).toBe(62.5);
     expect(placeholderFor(null, 0)).toBeUndefined();
   });
 
@@ -342,26 +342,26 @@ describe('previous sets (placeholders)', () => {
     const { program, workout, bench } = await setup();
     const b1 = await addWorkout(db, program.id, 'B1');
     const lightSlot = await addSlot(db, b1.id, bench.id, { targetSets: 1, note: '' });
-    await doSession(workout, T, new Map([[bench.id, [{ weightKg: 80, reps: 5 }]]]));
-    await doSession(b1, T + HOUR * 2, new Map([[bench.id, [{ weightKg: 50, reps: 12 }]]]));
+    await doSession(workout, T, new Map([[bench.id, [{ weight: 80, reps: 5 }]]]));
+    await doSession(b1, T + HOUR * 2, new Map([[bench.id, [{ weight: 50, reps: 12 }]]]));
 
     const heavy = await listSlots(db, workout.id);
-    expect((await previousSets(db, { workoutExerciseId: heavy[0]!.id, exerciseId: bench.id }))?.sets[0]?.weightKg).toBe(80);
-    expect((await previousSets(db, { workoutExerciseId: lightSlot.id, exerciseId: bench.id }))?.sets[0]?.weightKg).toBe(50);
+    expect((await previousSets(db, { workoutExerciseId: heavy[0]!.id, exerciseId: bench.id }))?.sets[0]?.weight).toBe(80);
+    expect((await previousSets(db, { workoutExerciseId: lightSlot.id, exerciseId: bench.id }))?.sets[0]?.weight).toBe(50);
   });
 
   it('follows a slot across "Start new program", else falls back to the exercise anywhere', async () => {
     const { program, workout, bench, pullUp } = await setup();
-    await doSession(workout, T, new Map([[bench.id, [{ weightKg: 80, reps: 5 }]], [pullUp.id, [{ weightKg: 10, reps: 6 }]]]));
+    await doSession(workout, T, new Map([[bench.id, [{ weight: 80, reps: 5 }]], [pullUp.id, [{ weight: 10, reps: 6 }]]]));
 
     const next = await startNewProgram(db, program.id, 'Block 2', T + HOUR);
     const newWorkout = (await listWorkouts(db, next.id))[0]!;
     const [newBench] = await listSlots(db, newWorkout.id);
-    expect((await previousSets(db, { workoutExerciseId: newBench!.id, exerciseId: bench.id }))?.sets[0]?.weightKg).toBe(80);
+    expect((await previousSets(db, { workoutExerciseId: newBench!.id, exerciseId: bench.id }))?.sets[0]?.weight).toBe(80);
 
     // A brand-new slot for pull-ups (no lineage) falls back to the exercise's last log.
     const fresh = await addSlot(db, newWorkout.id, pullUp.id, { targetSets: 1, note: '' });
-    expect((await previousSets(db, { workoutExerciseId: fresh.id, exerciseId: pullUp.id }))?.sets[0]?.weightKg).toBe(10);
+    expect((await previousSets(db, { workoutExerciseId: fresh.id, exerciseId: pullUp.id }))?.sets[0]?.weight).toBe(10);
   });
 });
 
@@ -404,7 +404,7 @@ describe('in-session changes', () => {
     const cableRow = await createExercise(db, { name: 'Cable row', measure: 'reps', bodyweight: false });
     const session = await startSession(db, workout.id, T);
     const ex = (await loadSessionView(db, session.id))!.exercises[0]!;
-    await tickSet(db, ex.sets[0]!.id, { weightKg: 60, reps: 5 }, T);
+    await tickSet(db, ex.sets[0]!.id, { weight: 60, unit: 'kg', reps: 5 }, T);
     await expect(removeFromSession(db, ex.se.id)).rejects.toThrow();
 
     await swapTodayOnly(db, ex.se.id, cableRow.id);
@@ -414,10 +414,10 @@ describe('in-session changes', () => {
 
   it('archiving a template slot keeps its history', async () => {
     const { workout, bench, benchSlot } = await setup();
-    const session = await doSession(workout, T, new Map([[bench.id, [{ weightKg: 60, reps: 8 }]]]));
+    const session = await doSession(workout, T, new Map([[bench.id, [{ weight: 60, reps: 8 }]]]));
     await archiveSlot(db, benchSlot.id);
     expect((await listSlots(db, workout.id)).map((s) => s.id)).not.toContain(benchSlot.id);
-    expect((await loadSessionView(db, session.id))!.exercises[0]!.sets[0]!.weightKg).toBe(60);
+    expect((await loadSessionView(db, session.id))!.exercises[0]!.sets[0]!.weight).toBe(60);
   });
 });
 
@@ -428,15 +428,15 @@ describe('past sessions (logged later)', () => {
     const { workout, bench } = await setup();
     const now = T + 30 * DAY;
     // Live sessions 20 and 10 days ago.
-    await doSession(workout, T + 10 * DAY, new Map([[bench.id, [{ weightKg: 60, reps: 5 }]]]));
-    await doSession(workout, T + 20 * DAY, new Map([[bench.id, [{ weightKg: 70, reps: 5 }]]]));
+    await doSession(workout, T + 10 * DAY, new Map([[bench.id, [{ weight: 60, reps: 5 }]]]));
+    await doSession(workout, T + 20 * DAY, new Map([[bench.id, [{ weight: 70, reps: 5 }]]]));
 
     // Log a session for day 15, between them.
     const past = await startSession(db, workout.id, now, T + 15 * DAY);
     expect(past).toMatchObject({ startedAt: T + 15 * DAY, loggedAt: now });
     const view = (await loadSessionView(db, past.id))!;
     const benchEx = view.exercises.find((e) => e.se.exerciseId === bench.id)!;
-    expect(benchEx.previous?.sets[0]?.weightKg).toBe(60); // day 10, not the newer day 20
+    expect(benchEx.previous?.sets[0]?.weight).toBe(60); // day 10, not the newer day 20
 
     await setWeight(db, benchEx.sets[0]!.id, 65);
     await setAmount(db, benchEx.sets[0]!.id, 'reps', 6);
@@ -451,7 +451,7 @@ describe('past sessions (logged later)', () => {
     // A new live session still gets the newest (day 20) values.
     const live = await startSession(db, workout.id, now + 3000);
     const liveBench = (await loadSessionView(db, live.id))!.exercises.find((e) => e.se.exerciseId === bench.id)!;
-    expect(liveBench.previous?.sets[0]?.weightKg).toBe(70);
+    expect(liveBench.previous?.sets[0]?.weight).toBe(70);
   });
 
   it('is not closed as stale while being entered, and cannot be in the future', async () => {
@@ -483,7 +483,7 @@ describe('deleting things added by mistake', () => {
 
   it('refuses to delete anything with history', async () => {
     const { workout, bench, benchSlot } = await setup();
-    await doSession(workout, T, new Map([[bench.id, [{ weightKg: 60, reps: 5 }]]]));
+    await doSession(workout, T, new Map([[bench.id, [{ weight: 60, reps: 5 }]]]));
     await expect(deleteSlot(db, benchSlot.id)).rejects.toThrow(/archived/);
     expect(await canDeleteWorkout(db, workout.id)).toBe(false);
     await expect(deleteWorkout(db, workout.id)).rejects.toThrow(/archived/);
@@ -511,7 +511,7 @@ describe('deleting things added by mistake', () => {
 
   it('deleting a mistaken new program brings the previous one back, history intact', async () => {
     const { program, workout, bench } = await setup();
-    await doSession(workout, T, new Map([[bench.id, [{ weightKg: 60, reps: 5 }]]]));
+    await doSession(workout, T, new Map([[bench.id, [{ weight: 60, reps: 5 }]]]));
     const mistake = await startNewProgram(db, program.id, 'Oops', T + HOUR);
 
     const back = await deleteProgram(db, mistake.id);
@@ -526,7 +526,7 @@ describe('deleting things added by mistake', () => {
 
   it('keeps prefill linked when a copied-from slot without history is deleted', async () => {
     const { program, workout, bench, benchSlot } = await setup();
-    await doSession(workout, T, new Map([[bench.id, [{ weightKg: 60, reps: 5 }]]]));
+    await doSession(workout, T, new Map([[bench.id, [{ weight: 60, reps: 5 }]]]));
     const p2 = await startNewProgram(db, program.id, 'P2', T + HOUR); // never trained
     const p3 = await startNewProgram(db, p2.id, 'P3', T + 2 * HOUR);
     const [p2Workout] = await listWorkouts(db, p2.id);
@@ -536,6 +536,6 @@ describe('deleting things added by mistake', () => {
     await deleteWorkout(db, p2Workout!.id);
     expect((await db.workoutExercises.get(p3Bench.id))?.clonedFromId).toBe(benchSlot.id);
     const prev = await previousSets(db, { workoutExerciseId: p3Bench.id, exerciseId: bench.id });
-    expect(prev?.sets[0]?.weightKg).toBe(60);
+    expect(prev?.sets[0]?.weight).toBe(60);
   });
 });

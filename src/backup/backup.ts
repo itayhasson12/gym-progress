@@ -9,6 +9,7 @@
 
 import type { Table } from 'dexie';
 import type { GymDb } from '../db/db';
+import { upgradeBackupTables } from '../db/migrations';
 import { getMeta, setMeta } from '../db/meta';
 import type { EpochMs } from '../db/types';
 import { jerusalemTime, weekStart } from '../lib/week';
@@ -194,11 +195,7 @@ export async function readBackup(db: GymDb, input: Blob): Promise<ParsedBackup> 
   if (!Number.isInteger(manifest.schemaVersion) || manifest.schemaVersion > db.verno) {
     throw new BackupError('This backup was made by a newer version of the app. Update the app first.');
   }
-  // When the schema gets a version 2, backups from version 1 must be upgraded
-  // here the same way db.ts upgrades the database. Until then there's only v1.
-  if (manifest.schemaVersion !== db.verno) {
-    throw new BackupError(`Backups from database version ${manifest.schemaVersion} can't be restored yet.`);
-  }
+  if (manifest.schemaVersion < 1) throw new BackupError('The backup file is damaged.');
   if (typeof manifest.exportedAt !== 'number' || typeof manifest.tables !== 'object' || manifest.tables === null) {
     throw new BackupError('The backup file is damaged.');
   }
@@ -240,6 +237,9 @@ export async function readBackup(db: GymDb, input: Blob): Promise<ParsedBackup> 
     tables[table.name] = restored;
     counts[table.name] = restored.length;
   }
+  // A backup from an older schema is upgraded the same way db.ts upgrades the
+  // database (db/migrations.ts). Rows are only changed, never added or dropped.
+  upgradeBackupTables(tables, manifest.schemaVersion);
 
   return { exportedAt: manifest.exportedAt, schemaVersion: manifest.schemaVersion, counts, tables };
 }

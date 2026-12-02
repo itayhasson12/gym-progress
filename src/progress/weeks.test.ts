@@ -9,9 +9,9 @@ import { buildWeeks, lastClosedWeekStart, loadWeeks, type WeeksInput } from './w
 
 const NOW = jerusalemTime('2026-12-01', 18); // Tuesday; week of Sun 29 Nov
 
-const bench: Exercise = { id: 'bench', name: 'Bench press', measure: 'reps', perSide: false, archived: false };
-const pullUp: Exercise = { id: 'pull', name: 'Pull-up', measure: 'reps', perSide: false, bodyweight: true, archived: false };
-const plank: Exercise = { id: 'plank', name: 'Plank', measure: 'seconds', perSide: false, bodyweight: true, archived: false };
+const bench: Exercise = { id: 'bench', name: 'Bench press', measure: 'reps', perSide: false, weightUnit: 'kg', archived: false };
+const pullUp: Exercise = { id: 'pull', name: 'Pull-up', measure: 'reps', perSide: false, bodyweight: true, weightUnit: 'kg', archived: false };
+const plank: Exercise = { id: 'plank', name: 'Plank', measure: 'seconds', perSide: false, bodyweight: true, weightUnit: 'kg', archived: false };
 
 /** Builds input from compact session descriptions. */
 function input(
@@ -42,14 +42,15 @@ function input(
     s.ex.forEach(({ e, sets }, order) => {
       const se: SessionExercise = { id: newId(), sessionId: session.id, exerciseId: e.id, workoutExerciseId: null, exerciseName: e.name, order, note: '' };
       out.sessionExercises.push(se);
-      sets.forEach(([weightKg, amount], setIndex) => {
+      sets.forEach(([weight, amount], setIndex) => {
         const log: SetLog = {
           id: newId(),
           sessionExerciseId: se.id,
           sessionId: session.id,
           exerciseId: e.id,
           setIndex,
-          weightKg,
+          weight,
+          unit: 'kg',
           side: null,
           ...(e.measure === 'seconds' ? { seconds: amount } : { reps: amount }),
         };
@@ -90,7 +91,7 @@ describe('buildWeeks', () => {
 
     const byName = (w: typeof thisWeek) => Object.fromEntries(w!.exercises.map((e) => [e.name, e.change]));
     expect(byName(lastWeek)).toEqual({
-      'Bench press': { type: 'weight', deltaKg: 2.5, since: '2026-11-15' },
+      'Bench press': { type: 'weight', deltaWeight: 2.5, unit: 'kg', since: '2026-11-15' },
       'Pull-up': { type: 'amount', delta: 2, since: '2026-11-15' },
     });
     expect(lastWeek!.up).toBe(2);
@@ -110,8 +111,8 @@ describe('buildWeeks', () => {
       ]),
     );
     const ex = weeks[0]!.exercises[0]!;
-    expect(ex.sets.map((s) => s.weightKg)).toEqual([62.5]);
-    expect(ex.change).toEqual({ type: 'weight', deltaKg: 2.5, since: '2026-11-22' });
+    expect(ex.sets.map((s) => s.weight)).toEqual([62.5]);
+    expect(ex.change).toEqual({ type: 'weight', deltaWeight: 2.5, unit: 'kg', since: '2026-11-22' });
     expect(weeks[0]!.sessions.map((s) => s.workoutName)).toEqual(['A1', 'A2']);
   });
 
@@ -183,7 +184,7 @@ describe('loadWeeks', () => {
       const startedAt = jerusalemTime('2026-11-30', 18);
       await db.sessions.add({ id, workoutId: 'w-abs', startedAt, ...(finished && { finishedAt: startedAt + 1 }), note: '' });
       await db.sessionExercises.add({ id: `${id}-se`, sessionId: id, exerciseId: plank.id, workoutExerciseId: null, exerciseName: 'Plank', order: 0, note: '' });
-      await db.setLogs.add({ id: `${id}-set`, sessionExerciseId: `${id}-se`, sessionId: id, exerciseId: plank.id, setIndex: 0, weightKg: null, seconds: 60, side: null, doneAt: startedAt });
+      await db.setLogs.add({ id: `${id}-set`, sessionExerciseId: `${id}-se`, sessionId: id, exerciseId: plank.id, setIndex: 0, weight: null, unit: 'kg', seconds: 60, side: null, doneAt: startedAt });
     };
     await add('done', true);
     await add('open', false);
@@ -204,7 +205,7 @@ describe('week labels', () => {
     expect(weekLabel('2026-11-22', NOW)).toBe('Last week');
     expect(weekLabel('2026-11-15', NOW)).toBe('15 Nov – 21 Nov');
     expect(formatWeekRange('2025-12-28', NOW)).toBe('28 Dec – 3 Jan 2026');
-    expect(formatChange({ type: 'weight', deltaKg: 2.5, since: '' }, 'reps')).toBe('+2.5 kg');
+    expect(formatChange({ type: 'weight', deltaWeight: 2.5, unit: 'kg', since: '' }, 'reps')).toBe('+2.5 kg');
     expect(formatChange({ type: 'amount', delta: -1, since: '' }, 'reps')).toBe('−1 rep');
     expect(formatChange({ type: 'amount', delta: 15, since: '' }, 'seconds')).toBe('+15s');
     expect(formatChange({ type: 'new' }, 'reps')).toBe('new');

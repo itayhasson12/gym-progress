@@ -3,7 +3,7 @@ import { CheckIcon, ChevronLeftIcon } from '../components/Icons';
 import { Timer } from '../components/Timer';
 import { act, NumberField, navigate, Sheet } from '../components/ui';
 import { db } from '../db/db';
-import type { Id, Measure, SetLog, WorkoutKind } from '../db/types';
+import type { Id, Measure, SetLog, WeightUnit, WorkoutKind } from '../db/types';
 import {
   amountFieldOf,
   formatDay,
@@ -14,6 +14,7 @@ import {
   summarizeSets,
 } from '../lib/format';
 import { setPendingRest } from '../lib/restAlerts';
+import { formatWeightNumber, roundForEntry, weightIn } from '../lib/units';
 import { useLive } from '../lib/useLive';
 import {
   addSet,
@@ -38,12 +39,14 @@ import {
   startSession,
   swapTodayOnly,
   tickSet,
+  unitOf,
   untickSet,
+  updateExercise,
   updateSessionExercise,
   type SessionExerciseView,
   type SessionView,
 } from './repo';
-import { ExercisePicker, NoteSheet, RestSheet } from './sheets';
+import { ExercisePicker, NoteSheet, RestSheet, UnitToggle } from './sheets';
 import { KIND_TITLES } from './WorkoutsScreen';
 import { AddPhotosButton } from '../progress/AddPhotos';
 import { PhotoThumb } from '../progress/PhotoGrid';
@@ -116,7 +119,7 @@ function FinishedSession({ kind, view }: { kind: WorkoutKind; view: SessionView 
               {se.exerciseName}
             </span>
             <span className="slot-prev" dir="ltr">
-              {summarizeSets(sets, exercise?.measure ?? 'reps', exercise?.bodyweight ?? false)}
+              {summarizeSets(sets, exercise?.measure ?? 'reps', exercise?.bodyweight ?? false, unitOf(exercise))}
             </span>
             {se.note && (
               <span className="slot-note" dir="auto">
@@ -254,7 +257,9 @@ function OpenSession({ kind, view }: { kind: WorkoutKind; view: SessionView }) {
       };
     }
   }
-  const showRest = rest && rest.key !== dismissed && Date.now() < rest.endsAt + 5000;
+  // A rest of 0 (between the moves of a circuit) shows no timer, but still
+  // replaces the previous one: the round rest is over once you move on.
+  const showRest = rest && rest.durationMs > 0 && rest.key !== dismissed && Date.now() < rest.endsAt + 5000;
   const restKey = rest?.key ?? null;
 
   // A push notification at the end of the rest if the app is in the background
@@ -399,6 +404,23 @@ function OpenSession({ kind, view }: { kind: WorkoutKind; view: SessionView }) {
       )}
       {sheet?.type === 'menu' && (
         <Sheet title={sheet.ex.se.exerciseName} onClose={() => setSheet(null)}>
+          {(() => {
+            // Live from the view, so the toggle follows a change right away.
+            const exercise = view.exercises.find((e) => e.se.id === sheet.ex.se.id)?.exercise;
+            if (!exercise || kind === 'stretches' || exercise.measure === 'cm') return null;
+            return (
+              <div className="field">
+                <span className="field-label">Weight unit</span>
+                <UnitToggle
+                  value={unitOf(exercise)}
+                  onChange={(weightUnit) => act(updateExercise(db, exercise.id, { weightUnit }))}
+                />
+                <span className="field-hint">
+                  For this exercise from now on, in every workout. Sets already logged keep their unit.
+                </span>
+              </div>
+            );
+          })()}
           <ul className="list">
             <li className="list-row">
               <button type="button" className="button-plain list-action" onClick={() => setSheet({ type: 'swap', ex: sheet.ex })}>
@@ -450,6 +472,7 @@ function ExerciseBlock(props: {
   const { se, exercise, sets, previous } = props.ex;
   const measure = exercise?.measure ?? 'reps';
   const bodyweight = exercise?.bodyweight ?? false;
+  const unit = unitOf(exercise);
   // Stretches and measurements have no weight column.
   const showWeight = props.kind !== 'stretches' && measure !== 'cm';
   const target = formatTarget(se, measure, sets.some((s) => s.side !== null));
@@ -486,14 +509,14 @@ function ExerciseBlock(props: {
       {previous && (
         <p className="exercise-prev">
           Last time ({formatDay(previous.startedAt)}):{' '}
-          <span dir="ltr">{summarizeSets(previous.sets, measure, bodyweight)}</span>
+          <span dir="ltr">{summarizeSets(previous.sets, measure, bodyweight, unit)}</span>
         </p>
       )}
 
       <div className="set-table" role="table" aria-label={`${se.exerciseName} sets`}>
         <div className={`set-row set-head${showWeight ? '' : ' no-weight'}`} role="row">
           <span role="columnheader">Set</span>
-          {showWeight && <span role="columnheader">{bodyweight ? '+kg' : 'kg'}</span>}
+          {showWeight && <span role="columnheader">{bodyweight ? `+${unit}` : unit}</span>}
           <span role="columnheader">{AMOUNT_HEADERS[measure]}</span>
           <span role="columnheader" className="visually-hidden">
             Done
@@ -507,6 +530,7 @@ function ExerciseBlock(props: {
             placeholder={placeholderFor(previous, sideOrdinal(sets, i), set.side)}
             measure={measure}
             bodyweight={bodyweight}
+            unit={unit}
             showWeight={showWeight}
             invalid={props.needsAmount === set.id}
             onTick={props.onTick}
@@ -536,11 +560,13 @@ function SetRow(props: {
   placeholder: SetLog | undefined;
   measure: Measure;
   bodyweight: boolean;
+  /** The exercise's current unit: weights are shown and typed in it. */
+  unit: WeightUnit;
   showWeight: boolean;
   invalid: boolean;
   onTick: (set: SetLog, placeholder: SetLog | undefined) => void;
 }) {
-  const { set, placeholder, measure, bodyweight } = props;
+  const { set, placeholder, measure, bodyweight, unit } = props;
   const done = set.doneAt !== undefined;
   const amountField = amountFieldOf(measure);
   const amountPlaceholder = placeholder?.[amountField];
@@ -554,13 +580,13 @@ function SetRow(props: {
       {props.showWeight && (
         <span role="cell">
           {bodyweight ? (
-            <LoadField set={set} placeholder={placeholder} />
+            <LoadField set={set} placeholder={placeholder} unit={unit} />
           ) : (
             <NumberField
-              label={`${name} weight in kg`}
+              label={`${name} weight in ${unit}`}
               decimals
-              value={set.weightKg}
-              placeholder={placeholder?.weightKg != null ? formatNumber(placeholder.weightKg) : ''}
+              value={shownWeight(set, unit)}
+              placeholder={placeholder?.weight != null ? formatWeightNumber(weightIn(placeholder, unit)!) : ''}
               onCommit={(n) => act(setWeight(db, set.id, n ?? null))}
             />
           )}
@@ -601,17 +627,28 @@ function SetRow(props: {
 }
 
 /**
+ * A set's weight as shown in its input: in the exercise's unit. A weight typed
+ * before the unit was switched is shown converted (rounded); it's only saved
+ * in the new unit if it's edited.
+ */
+function shownWeight(set: SetLog, unit: WeightUnit): number | null {
+  if (set.weight === null || set.unit === unit) return set.weight;
+  return roundForEntry(weightIn(set, unit)!);
+}
+
+/**
  * Added load for bodyweight exercises. The iOS number pad has no minus key,
  * so a +/− button sets the sign (− = assisted).
  */
-function LoadField({ set, placeholder }: { set: SetLog; placeholder: SetLog | undefined }) {
-  const placeholderKg = placeholder?.weightKg ?? null;
+function LoadField({ set, placeholder, unit }: { set: SetLog; placeholder: SetLog | undefined; unit: WeightUnit }) {
+  const placeholderLoad = placeholder ? weightIn(placeholder, unit) : null;
+  const load = shownWeight(set, unit);
   const [negative, setNegative] = useState(
-    set.weightKg !== null ? set.weightKg < 0 : placeholderKg !== null && placeholderKg < 0,
+    load !== null ? load < 0 : placeholderLoad !== null && placeholderLoad < 0,
   );
   useEffect(() => {
-    if (set.weightKg !== null && set.weightKg !== 0) setNegative(set.weightKg < 0);
-  }, [set.weightKg]);
+    if (load !== null && load !== 0) setNegative(load < 0);
+  }, [load]);
 
   const commit = (abs: number | undefined) =>
     act(setWeight(db, set.id, abs === undefined ? null : negative ? -Math.abs(abs) : Math.abs(abs)));
@@ -624,16 +661,16 @@ function LoadField({ set, placeholder }: { set: SetLog; placeholder: SetLog | un
         aria-label={negative ? 'Assisted (minus). Tap for added weight' : 'Added weight (plus). Tap for assisted'}
         onClick={() => {
           setNegative(!negative);
-          if (set.weightKg !== null && set.weightKg !== 0) act(setWeight(db, set.id, -set.weightKg));
+          if (load !== null && load !== 0) act(setWeight(db, set.id, -load));
         }}
       >
         {negative ? '−' : '+'}
       </button>
       <NumberField
-        label="Added load in kg (empty or 0 = bodyweight)"
+        label={`Added load in ${unit} (empty or 0 = bodyweight)`}
         decimals
-        value={set.weightKg === null ? null : Math.abs(set.weightKg)}
-        placeholder={placeholderKg === null ? '0' : formatNumber(Math.abs(placeholderKg))}
+        value={load === null ? null : Math.abs(load)}
+        placeholder={placeholderLoad === null ? '0' : formatWeightNumber(Math.abs(placeholderLoad))}
         onCommit={commit}
       />
     </span>

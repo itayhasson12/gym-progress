@@ -68,7 +68,7 @@ export function formatChange(change: ExerciseChange, measure: WeekExercise['meas
     case 'same':
       return '=';
     case 'weight':
-      return `${formatDelta(change.deltaKg)} kg`;
+      return `${formatDelta(change.deltaWeight)} ${change.unit}`;
     case 'amount': {
       if (measure === 'cm') return `${formatDelta(change.delta)} cm`;
       if (measure === 'seconds') {
@@ -81,7 +81,7 @@ export function formatChange(change: ExerciseChange, measure: WeekExercise['meas
 }
 
 function changeTone(change: ExerciseChange): 'up' | 'down' | 'flat' {
-  const delta = change.type === 'weight' ? change.deltaKg : change.type === 'amount' ? change.delta : 0;
+  const delta = change.type === 'weight' ? change.deltaWeight : change.type === 'amount' ? change.delta : 0;
   return delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
 }
 
@@ -294,7 +294,7 @@ function ExerciseList(props: { title: string; weekStart: IsoDate; exercises: Wee
                   {e.name}
                 </span>
                 <span className="slot-prev muted small" dir="ltr">
-                  {summarizeSets(e.sets, e.measure, e.bodyweight)}
+                  {summarizeSets(e.sets, e.measure, e.bodyweight, e.unit)}
                 </span>
               </div>
               <div className="week-exercise-change">

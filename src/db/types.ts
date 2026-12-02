@@ -13,6 +13,8 @@ export type WorkoutKind = 'weights' | 'abs' | 'stretches';
 /** 'cm' = a flexibility measurement (Phase 6 monthly check); bigger is better. */
 export type Measure = 'reps' | 'seconds' | 'cm';
 export type Side = 'L' | 'R';
+/** Weight unit, per exercise (schema v2). 1 lb = 0.45359237 kg. */
+export type WeightUnit = 'kg' | 'lb';
 
 /** Groups the workouts of one kind. At most one active program per kind. */
 export interface Program {
@@ -47,6 +49,12 @@ export interface Exercise {
    * Added in Phase 2, not indexed; missing on older rows = false.
    */
   bodyweight?: boolean;
+  /**
+   * The unit new sets are logged in and everything is shown in (older sets in
+   * the other unit are converted for display, never rewritten). Schema v2;
+   * the upgrade set 'kg' on every older exercise.
+   */
+  weightUnit: WeightUnit;
   archived: boolean;
 }
 
@@ -116,8 +124,13 @@ export interface SetLog {
   sessionId: Id;
   exerciseId: Id;
   setIndex: number;
-  /** null = bodyweight. */
-  weightKg: number | null;
+  /**
+   * The weight exactly as entered, in `unit`. null = bodyweight. Schema v2
+   * (v1 had weightKg; the upgrade copied it here with unit 'kg').
+   */
+  weight: number | null;
+  /** The unit `weight` was entered in: the exercise's unit at the time. */
+  unit: WeightUnit;
   reps?: number;
   seconds?: number;
   /**

@@ -7,7 +7,9 @@ export type MetaKey =
   /** Rows the user deleted since the last backup that were in it, per table. */
   | 'deletedSinceBackup'
   /** Stretches guided mode: pause between holds, in seconds (default 5). */
-  | 'sideSwitchSec';
+  | 'sideSwitchSec'
+  /** The Core abs workout was added once (workouts/abs.ts); never again. */
+  | 'coreSeeded';
 
 export async function getMeta<T>(db: GymDb, key: MetaKey): Promise<T | undefined> {
   return (await db.meta.get(key))?.value as T | undefined;

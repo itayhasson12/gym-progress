@@ -14,8 +14,10 @@ import type {
   Session,
   SessionExercise,
   SetLog,
+  WeightUnit,
   WorkoutKind,
 } from '../db/types';
+import { inUnit, roundForEntry } from '../lib/units';
 import { addDays, jerusalemTime, weekStartDate } from '../lib/week';
 
 export interface WeekSession {
@@ -29,7 +31,8 @@ export interface WeekSession {
 export type ExerciseChange =
   | { type: 'new' }
   | { type: 'same'; since: IsoDate }
-  | { type: 'weight'; deltaKg: number; since: IsoDate }
+  /** Heavier or lighter top set, in the exercise's current unit. */
+  | { type: 'weight'; deltaWeight: number; unit: WeightUnit; since: IsoDate }
   /** Same top weight; more or fewer reps (or seconds) over all sets, or best cm. */
   | { type: 'amount'; delta: number; since: IsoDate };
 
@@ -39,6 +42,8 @@ export interface WeekExercise {
   kind: WorkoutKind;
   measure: Measure;
   bodyweight: boolean;
+  /** The exercise's current unit: sets and changes are shown in it. */
+  unit: WeightUnit;
   /** The week's best performance of it (when it was done more than once). */
   sessionId: Id;
   sets: SetLog[];
@@ -90,11 +95,12 @@ interface Performance {
 }
 
 /**
- * Heaviest set (bodyweight or added load as 0 / ±kg), then total reps or
- * seconds. A cm measurement (flexibility check) counts its best value, not a sum.
+ * Heaviest set (bodyweight or added load as 0 / ±weight) in `unit`, then total
+ * reps or seconds. A cm measurement (flexibility check) counts its best value,
+ * not a sum.
  */
-function performanceOf(sets: SetLog[], measure: Measure): { top: number; amount: number } {
-  const top = Math.max(...sets.map((s) => s.weightKg ?? 0));
+function performanceOf(sets: SetLog[], measure: Measure, unit: WeightUnit): { top: number; amount: number } {
+  const top = Math.max(...sets.map((s) => inUnit(s, unit).weight ?? 0));
   if (measure === 'cm') {
     const values = sets.map((s) => s.cm).filter((cm): cm is number => cm !== undefined);
     return { top, amount: values.length > 0 ? Math.max(...values) : 0 };
@@ -106,11 +112,13 @@ function performanceOf(sets: SetLog[], measure: Measure): { top: number; amount:
 const better = (a: Performance, b: Performance) => a.top > b.top || (a.top === b.top && a.amount > b.amount);
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-function changeOf(current: Performance, previous: Performance | undefined): ExerciseChange {
+function changeOf(current: Performance, previous: Performance | undefined, unit: WeightUnit): ExerciseChange {
   if (!previous) return { type: 'new' };
   const since = previous.week;
-  const deltaKg = round2(current.top - previous.top);
-  if (deltaKg !== 0) return { type: 'weight', deltaKg, since };
+  // Logs in the other unit are converted, so compare the way weights are shown
+  // (1 decimal, or 2 for a typed 1.25): 20 kg then 44.1 lb is the same top set.
+  const deltaWeight = roundForEntry(current.top - previous.top);
+  if (deltaWeight !== 0) return { type: 'weight', deltaWeight, unit, since };
   const delta = round2(current.amount - previous.amount);
   if (delta !== 0) return { type: 'amount', delta, since };
   return { type: 'same', since };
@@ -136,13 +144,14 @@ export function buildWeeks(input: WeeksInput): WeekSummary[] {
     const session = sessions.get(se.sessionId);
     const sets = setsBySe.get(se.id);
     if (!session || !sets || sets.length === 0) continue;
-    const measure = exercises.get(se.exerciseId)?.measure ?? 'reps';
+    const exercise = exercises.get(se.exerciseId);
+    const measure = exercise?.measure ?? 'reps';
     const perf: Performance = {
       week: weekOfMoment(session.startedAt),
       startedAt: session.startedAt,
       se,
       sets: [...sets].sort((a, b) => (a.side ?? '').localeCompare(b.side ?? '') || a.setIndex - b.setIndex),
-      ...performanceOf(sets, measure),
+      ...performanceOf(sets, measure, exercise?.weightUnit ?? 'kg'),
     };
     let weeks = byExercise.get(se.exerciseId);
     if (!weeks) byExercise.set(se.exerciseId, (weeks = new Map()));
@@ -184,9 +193,10 @@ export function buildWeeks(input: WeeksInput): WeekSummary[] {
           kind: input.sessionInfo.get(current.se.sessionId)?.kind ?? 'weights',
           measure: exercise?.measure ?? 'reps',
           bodyweight: exercise?.bodyweight ?? false,
+          unit: exercise?.weightUnit ?? 'kg',
           sessionId: current.se.sessionId,
           sets: current.sets,
-          change: changeOf(current, previousWeek ? perWeek.get(previousWeek) : undefined),
+          change: changeOf(current, previousWeek ? perWeek.get(previousWeek) : undefined, exercise?.weightUnit ?? 'kg'),
         });
       }
       // In the order they were done.
@@ -213,8 +223,9 @@ export function buildWeeks(input: WeeksInput): WeekSummary[] {
         .filter((r) => weekOfDate(r.date) === start)
         .sort((a, b) => a.date.localeCompare(b.date) || (a.enteredAt ?? 0) - (b.enteredAt ?? 0));
 
-      const isUp = (c: ExerciseChange) => (c.type === 'weight' && c.deltaKg > 0) || (c.type === 'amount' && c.delta > 0);
-      const isDown = (c: ExerciseChange) => (c.type === 'weight' && c.deltaKg < 0) || (c.type === 'amount' && c.delta < 0);
+      const isUp = (c: ExerciseChange) => (c.type === 'weight' && c.deltaWeight > 0) || (c.type === 'amount' && c.delta > 0);
+      const isDown = (c: ExerciseChange) =>
+        (c.type === 'weight' && c.deltaWeight < 0) || (c.type === 'amount' && c.delta < 0);
 
       return {
         start,

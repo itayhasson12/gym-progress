@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDb, SCHEMA_V1, type GymDb } from './db';
+import { createDb, SCHEMA_V1, SCHEMA_V2, type GymDb } from './db';
 import { newId } from './ids';
 import type {
   BodyWeight,
@@ -57,7 +57,6 @@ async function expectRoundTrip<Row, Key>(table: Table<Row, Key>, row: Row, key: 
 
 describe('schema version 1', () => {
   it('is unchanged since release', () => {
-    expect(db.verno).toBe(1);
     expect(SCHEMA_V1).toEqual(RELEASED_V1);
   });
 
@@ -73,6 +72,86 @@ describe('schema version 1', () => {
       expect(store.keyPath, name).toBe(primaryKey);
       expect(store.autoIncrement, name).toBe(false);
       expect(Array.from(store.indexNames).sort(), name).toEqual(indexes.sort());
+    }
+  });
+});
+
+describe('schema version 2 (weight units)', () => {
+  it('is the current version and keeps the v1 stores and indexes', () => {
+    expect(db.verno).toBe(2);
+    expect(SCHEMA_V2).toEqual(RELEASED_V1);
+  });
+
+  it('upgrades a v1 database without losing or changing anything', async () => {
+    const oldName = `test-v1-${newId()}`;
+    // A database exactly as v1 left it: setLogs with weightKg, exercises without weightUnit.
+    const old = new Dexie(oldName);
+    old.version(1).stores(SCHEMA_V1);
+    await old.open();
+    const exercises = [
+      { id: 'bench', name: 'Bench press', measure: 'reps', perSide: false, archived: false },
+      { id: 'pull', name: 'מתח', measure: 'reps', perSide: false, bodyweight: true, archived: false },
+      { id: 'plank', name: 'Plank', measure: 'seconds', perSide: false, bodyweight: true, archived: true },
+    ];
+    const sessions = [
+      { id: 's1', workoutId: 'w1', startedAt: T, finishedAt: T + 3_600_000, note: 'הערה' },
+      { id: 's2', workoutId: 'w1', startedAt: T + 86_400_000, note: '' }, // still open
+    ];
+    const sessionExercises = [
+      { id: 'se1', sessionId: 's1', exerciseId: 'bench', workoutExerciseId: 'we1', exerciseName: 'Bench press', order: 0, note: '' },
+      { id: 'se2', sessionId: 's1', exerciseId: 'pull', workoutExerciseId: null, exerciseName: 'מתח', order: 1, note: '' },
+      { id: 'se3', sessionId: 's2', exerciseId: 'bench', workoutExerciseId: 'we1', exerciseName: 'Bench press', order: 0, note: '' },
+    ];
+    const setLogs = [
+      { id: 'l1', sessionExerciseId: 'se1', sessionId: 's1', exerciseId: 'bench', setIndex: 0, weightKg: 62.5, reps: 8, side: null, doneAt: T + 1 },
+      { id: 'l2', sessionExerciseId: 'se1', sessionId: 's1', exerciseId: 'bench', setIndex: 1, weightKg: 61.25, reps: 6, side: null },
+      { id: 'l3', sessionExerciseId: 'se2', sessionId: 's1', exerciseId: 'pull', setIndex: 0, weightKg: null, reps: 8, side: null },
+      { id: 'l4', sessionExerciseId: 'se2', sessionId: 's1', exerciseId: 'pull', setIndex: 1, weightKg: -20, reps: 5, side: null },
+      { id: 'l5', sessionExerciseId: 'se2', sessionId: 's1', exerciseId: 'pull', setIndex: 2, weightKg: 0, reps: 3, side: null },
+      { id: 'l6', sessionExerciseId: 'se3', sessionId: 's2', exerciseId: 'bench', setIndex: 0, weightKg: null, side: null },
+    ];
+    const bodyWeights = [{ id: 'b1', date: '2026-11-29', kg: 78.4 }];
+    const runs = [{ id: 'r1', date: '2026-11-30', distanceKm: 5.2, durationSec: 1_710, note: '' }];
+    const meta = [{ key: 'lastBackupAt', value: T }];
+    await old.table('exercises').bulkAdd(exercises);
+    await old.table('sessions').bulkAdd(sessions);
+    await old.table('sessionExercises').bulkAdd(sessionExercises);
+    await old.table('setLogs').bulkAdd(setLogs);
+    await old.table('bodyWeights').bulkAdd(bodyWeights);
+    await old.table('runs').bulkAdd(runs);
+    await old.table('meta').bulkAdd(meta);
+    old.close();
+
+    const upgraded = createDb(oldName);
+    try {
+      await upgraded.open();
+      expect(upgraded.verno).toBe(2);
+
+      // Every set is still there with the same weight, now with unit 'kg'.
+      const sets = await upgraded.setLogs.orderBy('id').toArray();
+      expect(sets).toEqual(
+        setLogs.map(({ weightKg, ...rest }) => ({ ...rest, weight: weightKg, unit: 'kg' })),
+      );
+      for (const set of sets) expect(set).not.toHaveProperty('weightKg');
+
+      // Exercises only gained weightUnit 'kg'.
+      expect(await upgraded.exercises.orderBy('id').toArray()).toEqual(
+        [...exercises].sort((a, b) => a.id.localeCompare(b.id)).map((e) => ({ ...e, weightUnit: 'kg' })),
+      );
+
+      // Everything else is untouched.
+      expect(await upgraded.sessions.orderBy('id').toArray()).toEqual(sessions);
+      expect(await upgraded.sessionExercises.orderBy('id').toArray()).toEqual(sessionExercises);
+      expect(await upgraded.bodyWeights.toArray()).toEqual(bodyWeights);
+      expect(await upgraded.runs.toArray()).toEqual(runs);
+      expect(await upgraded.meta.toArray()).toEqual(meta);
+
+      // Indexes still work after the upgrade.
+      expect(await upgraded.setLogs.where('sessionId').equals('s1').count()).toBe(5);
+      expect(await upgraded.setLogs.where('exerciseId').equals('pull').count()).toBe(3);
+    } finally {
+      upgraded.close();
+      await Dexie.delete(oldName);
     }
   });
 });
@@ -99,6 +178,7 @@ describe('records', () => {
       name: 'מתח',
       measure: 'reps',
       perSide: false,
+      weightUnit: 'lb',
       archived: false,
     };
     const slot: WorkoutExercise = {
@@ -139,7 +219,8 @@ describe('records', () => {
       sessionId: session.id,
       exerciseId: exercise.id,
       setIndex: 0,
-      weightKg: 10,
+      weight: 10,
+      unit: 'kg',
       reps: 8,
       side: null,
     };
@@ -195,7 +276,8 @@ describe('records', () => {
       sessionId,
       exerciseId,
       setIndex: 0,
-      weightKg: null,
+      weight: null,
+      unit: 'kg',
       reps: 8,
       side: null,
     };
@@ -203,7 +285,7 @@ describe('records', () => {
     await db.setLogs.add(bodyweightSet);
 
     const storedSet = await db.setLogs.get(bodyweightSet.id);
-    expect(storedSet?.weightKg).toBeNull();
+    expect(storedSet?.weight).toBeNull();
     expect(storedSet?.side).toBeNull();
     expect((await db.sessionExercises.get(todayOnly.id))?.workoutExerciseId).toBeNull();
 

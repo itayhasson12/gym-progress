@@ -1,4 +1,5 @@
-import type { EpochMs, Measure, SetLog } from '../db/types';
+import type { EpochMs, Measure, SetLog, WeightUnit } from '../db/types';
+import { formatWeightNumber, weightIn } from './units';
 
 const TIME_ZONE = 'Asia/Jerusalem';
 
@@ -83,16 +84,18 @@ export function parseNumber(text: string): number | undefined {
 }
 
 /**
- * A set's weight. For bodyweight exercises it's the added load:
- * null → "BW", 10 → "BW+10", -20 → "BW−20".
+ * A weight, already in `unit`: "60 kg", "22.5 lb". For bodyweight exercises
+ * it's the added load: null → "BW", 10 → "BW+10", -20 → "BW−20" (in lb:
+ * "BW+10 lb"). Rounded to 1 decimal for display (see formatWeightNumber).
  */
-export function formatWeight(weightKg: number | null, bodyweight: boolean): string {
-  if (weightKg === null) return 'BW';
+export function formatWeight(weight: number | null, bodyweight: boolean, unit: WeightUnit = 'kg'): string {
+  if (weight === null) return 'BW';
   if (bodyweight) {
-    if (weightKg === 0) return 'BW';
-    return weightKg > 0 ? `BW+${formatNumber(weightKg)}` : `BW−${formatNumber(-weightKg)}`;
+    if (weight === 0) return 'BW';
+    const suffix = unit === 'kg' ? '' : ` ${unit}`;
+    return weight > 0 ? `BW+${formatWeightNumber(weight)}${suffix}` : `BW−${formatWeightNumber(-weight)}${suffix}`;
   }
-  return `${formatNumber(weightKg)} kg`;
+  return `${formatWeightNumber(weight)} ${unit}`;
 }
 
 export interface TargetLike {
@@ -144,18 +147,20 @@ function amountOf(set: Pick<SetLog, 'reps' | 'seconds' | 'cm'>, measure: Measure
 /**
  * Logged sets the way the notes had them:
  * "60 kg — 8, 8, 5" when the weight is the same, else "60 × 8, 62.5 × 6".
+ * Weights are shown in `unit`, the exercise's current one (sets logged in the
+ * other unit are converted for display).
  */
-export function summarizeSets(sets: SetLog[], measure: Measure, bodyweight: boolean): string {
+export function summarizeSets(sets: SetLog[], measure: Measure, bodyweight: boolean, unit: WeightUnit): string {
   if (sets.length === 0) return '';
   // Per-side exercises: "L 50s, 50s · R 45s, 50s".
   if (sets.some((s) => s.side !== null)) {
     const bySide = (side: 'L' | 'R') => sets.filter((s) => s.side === side).sort((a, b) => a.setIndex - b.setIndex);
     return (['L', 'R'] as const)
       .filter((side) => bySide(side).length > 0)
-      .map((side) => `${side} ${summarizeSets(bySide(side).map((s) => ({ ...s, side: null })), measure, bodyweight)}`)
+      .map((side) => `${side} ${summarizeSets(bySide(side).map((s) => ({ ...s, side: null })), measure, bodyweight, unit)}`)
       .join(' · ');
   }
-  const weights = sets.map((s) => formatWeight(s.weightKg, bodyweight));
+  const weights = sets.map((s) => formatWeight(weightIn(s, unit), bodyweight, unit));
   const amounts = sets.map((s) => amountOf(s, measure));
   if (weights.every((w) => w === weights[0])) {
     // Plain bodyweight holds (planks, stretches) and measurements don't need "BW —".
