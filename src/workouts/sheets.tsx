@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { act, Field, Sheet } from '../components/ui';
 import { db } from '../db/db';
-import type { Exercise, Measure, WorkoutKind } from '../db/types';
+import type { Exercise, Measure, WeightUnit, WorkoutKind } from '../db/types';
 import { formatDuration, formatNumber, parseDuration, parseNumber } from '../lib/format';
 import { useLive } from '../lib/useLive';
 import { createExercise, listExercises, type SlotTarget } from './repo';
@@ -121,6 +121,30 @@ export interface ExerciseChanges {
   name: string;
   bodyweight: boolean;
   perSide: boolean;
+  weightUnit: WeightUnit;
+}
+
+/**
+ * kg / lb for one exercise (e.g. a cable stack in lb). Switching never changes
+ * logged sets: they keep the unit they were entered in.
+ */
+export function UnitToggle(props: { value: WeightUnit; onChange: (unit: WeightUnit) => void }) {
+  return (
+    <div className="segmented" role="radiogroup" aria-label="Weight unit">
+      {(['kg', 'lb'] as const).map((u) => (
+        <button
+          key={u}
+          type="button"
+          role="radio"
+          aria-checked={props.value === u}
+          className="segment"
+          onClick={() => props.onChange(u)}
+        >
+          {u}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 const numText = (n: number | undefined) => (n === undefined ? '' : formatNumber(n));
@@ -141,6 +165,7 @@ export function SlotEditor(props: {
   const [name, setName] = useState(exercise.name);
   const [bodyweight, setBodyweight] = useState(exercise.bodyweight ?? false);
   const [perSide, setPerSide] = useState(exercise.perSide);
+  const [weightUnit, setWeightUnit] = useState<WeightUnit>(exercise.weightUnit ?? 'kg');
   const stretches = props.kind === 'stretches';
   const [sets, setSets] = useState(numText(initial.targetSets));
   const [repMin, setRepMin] = useState(numText(initial.repMin));
@@ -177,7 +202,7 @@ export function SlotEditor(props: {
         restSec: stretches ? undefined : restSec,
         note: note.trim(),
       },
-      { name: name.trim(), bodyweight, perSide },
+      { name: name.trim(), bodyweight, perSide, weightUnit },
     );
   };
 
@@ -202,6 +227,13 @@ export function SlotEditor(props: {
         <input type="checkbox" checked={perSide} onChange={(e) => setPerSide(e.target.checked)} />
         Per side (left and right logged separately)
       </label>
+      {!stretches && exercise.measure !== 'cm' && (
+        <div className="field">
+          <span className="field-label">Weight unit</span>
+          <UnitToggle value={weightUnit} onChange={setWeightUnit} />
+          <span className="field-hint">For machines in lb. Past sets keep the unit they were logged in.</span>
+        </div>
+      )}
 
       <div className="field-grid">
         <Field label="Sets">
@@ -267,11 +299,12 @@ export function SlotEditor(props: {
 export function RestSheet(props: { initialSec: number; onSave: (sec: number) => void; onClose: () => void }) {
   const [text, setText] = useState(formatDuration(props.initialSec));
   const sec = parseDuration(text);
-  const valid = sec !== undefined && !Number.isNaN(sec) && sec > 0;
+  // 0 = no rest (a circuit: go straight to the next move).
+  const valid = sec !== undefined && !Number.isNaN(sec) && sec >= 0;
   return (
     <Sheet title="Rest time" onClose={props.onClose} submitDisabled={!valid} onSubmit={() => props.onSave(sec!)}>
       <div className="chips">
-        {[60, 90, 120, 180, 240].map((s) => (
+        {[0, 60, 90, 120, 180, 240].map((s) => (
           <button key={s} type="button" className="chip" aria-pressed={sec === s} onClick={() => setText(formatDuration(s))}>
             {formatDuration(s)}
           </button>

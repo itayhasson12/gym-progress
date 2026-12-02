@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { upgradeExerciseV2, upgradeSetLogV2 } from './migrations';
 import type {
   BodyWeight,
   Exercise,
@@ -57,9 +58,22 @@ export const SCHEMA_V1 = {
   meta: 'key',
 } as const;
 
+/**
+ * Version 2 (weight units): same stores and indexes as v1. setLogs.weightKg
+ * became weight + unit ('kg' | 'lb'), and exercises got weightUnit. The
+ * upgrade copies every old weight with unit 'kg'; no row is added or removed.
+ */
+export const SCHEMA_V2 = SCHEMA_V1;
+
 export function createDb(name: string = DB_NAME): GymDb {
   const db = new Dexie(name) as GymDb;
   db.version(1).stores(SCHEMA_V1);
+  db.version(2)
+    .stores(SCHEMA_V2)
+    .upgrade(async (tx) => {
+      await tx.table('setLogs').toCollection().modify((row) => upgradeSetLogV2(row));
+      await tx.table('exercises').toCollection().modify((row) => upgradeExerciseV2(row));
+    });
   return db;
 }
 

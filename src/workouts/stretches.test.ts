@@ -127,7 +127,7 @@ describe('per-side sets', () => {
     const next = (await loadSessionView(db, second.id))!.exercises[0]!;
     const placeholders = next.sets.map((s, i) => placeholderFor(next.previous, sideOrdinal(next.sets, i), s.side)?.seconds);
     expect(placeholders).toEqual([40, 45, 50, 55]);
-    expect(summarizeSets(next.previous!.sets, 'seconds', false)).toBe('L 40s, 50s · R 45s, 55s');
+    expect(summarizeSets(next.previous!.sets, 'seconds', false, 'kg')).toBe('L 40s, 50s · R 45s, 55s');
   });
 });
 
@@ -186,7 +186,7 @@ describe('flexibility check', () => {
     const check = await checkWorkout();
     const session = await startSession(db, check.id, T);
     const set = (await loadSessionView(db, session.id))!.exercises[0]!.sets[0]!;
-    expect(await tickSet(db, set.id, { weightKg: null, cm: 0 }, T)).toBe(true);
+    expect(await tickSet(db, set.id, { weight: null, unit: 'kg', cm: 0 }, T)).toBe(true);
     expect((await db.setLogs.get(set.id))?.cm).toBe(0);
   });
 

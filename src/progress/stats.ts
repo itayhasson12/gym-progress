@@ -2,7 +2,8 @@
 // and PRs, body weight. Computed from the logs every time, never stored.
 
 import type { GymDb } from '../db/db';
-import type { EpochMs, Exercise, Id, IsoDate, Measure, SetLog, WorkoutKind } from '../db/types';
+import type { EpochMs, Exercise, Id, IsoDate, Measure, SetLog, WeightUnit, WorkoutKind } from '../db/types';
+import { inUnit, weightIn } from '../lib/units';
 import { addDays, isoDateOf, jerusalemTime, weekStartDate } from '../lib/week';
 import { readHistory, type WeeksInput } from './weeks';
 
@@ -41,7 +42,10 @@ export interface StatsWeek {
   sessions: Record<WorkoutKind, number>;
   /** Sets done per kind; a per-side set (L + R) counts once. */
   sets: Record<WorkoutKind, number>;
-  /** Weights only: kg × reps over sets with a positive load (bodyweight exercises left out). */
+  /**
+   * Weights only: kg × reps over sets with a positive load (bodyweight exercises
+   * left out). Sums across exercises, so sets logged in lb are converted to kg.
+   */
   tonnageKg: number;
   /** Stretches only: seconds held, both sides. */
   stretchSec: number;
@@ -94,8 +98,9 @@ export function buildStatsWeeks(input: StatsInput): StatsWeek[] {
     if (set.side !== 'R') week.sets[kind] += 1;
     const exercise = exercises.get(set.exerciseId);
     const measure = exercise?.measure ?? 'reps';
-    if (kind === 'weights' && measure === 'reps' && !exercise?.bodyweight && (set.weightKg ?? 0) > 0 && set.reps) {
-      week.tonnageKg += set.weightKg! * set.reps;
+    const kg = weightIn(set, 'kg') ?? 0;
+    if (kind === 'weights' && measure === 'reps' && !exercise?.bodyweight && kg > 0 && set.reps) {
+      week.tonnageKg += kg * set.reps;
     }
     if (kind === 'stretches' && measure === 'seconds' && set.seconds) week.stretchSec += set.seconds;
   }
@@ -140,6 +145,8 @@ export interface ExerciseOption {
   kind: WorkoutKind;
   measure: Measure;
   bodyweight: boolean;
+  /** The exercise's current unit: its weights, e1RM and records are shown in it. */
+  unit: WeightUnit;
   metric: ExerciseMetric;
   /** Est. 1RM can be shown (a weighted lift, not bodyweight). */
   hasE1rm: boolean;
@@ -161,8 +168,8 @@ export interface ExercisePoint {
 export interface PersonalRecord {
   label: string;
   value: number;
-  /** How to show it: kg, kg × reps, reps, seconds, cm. */
-  unit: 'kg' | 'reps' | 'seconds' | 'cm';
+  /** How to show it: weight (in the exercise's unit, maybe × reps), reps, seconds, cm. */
+  unit: 'weight' | 'reps' | 'seconds' | 'cm';
   reps?: number;
   at: EpochMs;
   sessionId: Id;
@@ -215,7 +222,8 @@ function histories(input: StatsInput): Map<Id, ExerciseHistory> {
       bySessionKey.set(key, entry);
       history.bySession.push(entry);
     }
-    entry.sets.push(set);
+    // In the exercise's current unit, for computing only (never saved).
+    entry.sets.push(inUnit(set, history.exercise?.weightUnit ?? 'kg'));
   }
   for (const history of result.values()) {
     history.bySession.sort((a, b) => a.at - b.at);
@@ -234,7 +242,7 @@ function metricOf(history: ExerciseHistory): ExerciseMetric {
   if (measure !== 'reps') return measure;
   if (!history.exercise?.bodyweight) return 'weight';
   // A bodyweight lift plots its added load once some set had one, else reps.
-  const loaded = history.bySession.some((e) => e.sets.some((s) => s.weightKg !== null && s.weightKg !== 0));
+  const loaded = history.bySession.some((e) => e.sets.some((s) => s.weight !== null && s.weight !== 0));
   return loaded ? 'weight' : 'reps';
 }
 
@@ -249,6 +257,7 @@ export function exerciseOptions(input: StatsInput): ExerciseOption[] {
         kind: h.kind,
         measure: h.exercise?.measure ?? 'reps',
         bodyweight: h.exercise?.bodyweight ?? false,
+        unit: h.exercise?.weightUnit ?? 'kg',
         metric,
         hasE1rm: metric === 'weight' && !h.exercise?.bodyweight,
         sessions: h.bySession.length,
@@ -261,7 +270,7 @@ export function exerciseOptions(input: StatsInput): ExerciseOption[] {
 /** Heaviest set; ties go to more reps. */
 function topSet(sets: SetLog[]): SetLog {
   return sets.reduce((best, s) =>
-    (s.weightKg ?? 0) > (best.weightKg ?? 0) || ((s.weightKg ?? 0) === (best.weightKg ?? 0) && (s.reps ?? 0) > (best.reps ?? 0))
+    (s.weight ?? 0) > (best.weight ?? 0) || ((s.weight ?? 0) === (best.weight ?? 0) && (s.reps ?? 0) > (best.reps ?? 0))
       ? s
       : best,
   );
@@ -282,8 +291,8 @@ export function exercisePoints(input: StatsInput, exerciseId: Id): ExercisePoint
   for (const { sessionId, at, sets } of history.bySession) {
     if (metric === 'weight') {
       const top = topSet(sets);
-      const e1rm = withE1rm ? maxOf(sets.map((s) => estimatedOneRepMax(s.weightKg ?? 0, s.reps ?? 0))) : undefined;
-      points.push({ sessionId, at, sets, value: top.weightKg ?? 0, topReps: top.reps, ...(e1rm ? { e1rm } : {}) });
+      const e1rm = withE1rm ? maxOf(sets.map((s) => estimatedOneRepMax(s.weight ?? 0, s.reps ?? 0))) : undefined;
+      points.push({ sessionId, at, sets, value: top.weight ?? 0, topReps: top.reps, ...(e1rm ? { e1rm } : {}) });
     } else {
       const value = maxOf(sets.map((s) => s[metric]));
       if (value !== undefined) points.push({ sessionId, at, sets, value });
@@ -315,13 +324,13 @@ export function personalRecords(input: StatsInput, exerciseId: Id): PersonalReco
       const heaviest = best(points, (p) => p.value);
       if (heaviest) {
         const { item: p } = heaviest;
-        records.push({ label: option.bodyweight ? 'Most added load' : 'Heaviest set', value: p.value, unit: 'kg', reps: p.topReps, at: p.at, sessionId: p.sessionId });
+        records.push({ label: option.bodyweight ? 'Most added load' : 'Heaviest set', value: p.value, unit: 'weight', reps: p.topReps, at: p.at, sessionId: p.sessionId });
       }
       const e1rm = best(points, (p) => p.e1rm);
-      if (e1rm) records.push({ label: 'Best est. 1RM', value: e1rm.score, unit: 'kg', at: e1rm.item.at, sessionId: e1rm.item.sessionId });
+      if (e1rm) records.push({ label: 'Best est. 1RM', value: e1rm.score, unit: 'weight', at: e1rm.item.at, sessionId: e1rm.item.sessionId });
       if (option.hasE1rm) {
-        const volume = best(points, (p) => p.sets.reduce((n, s) => n + Math.max(0, s.weightKg ?? 0) * (s.reps ?? 0), 0));
-        if (volume) records.push({ label: 'Most volume (kg × reps)', value: volume.score, unit: 'kg', at: volume.item.at, sessionId: volume.item.sessionId });
+        const volume = best(points, (p) => p.sets.reduce((n, s) => n + Math.max(0, s.weight ?? 0) * (s.reps ?? 0), 0));
+        if (volume) records.push({ label: `Most volume (${option.unit} × reps)`, value: volume.score, unit: 'weight', at: volume.item.at, sessionId: volume.item.sessionId });
       }
       const reps = best(allSets, ({ set }) => set.reps);
       if (reps) records.push({ label: 'Most reps in a set', value: reps.score, unit: 'reps', at: reps.item.p.at, sessionId: reps.item.p.sessionId });

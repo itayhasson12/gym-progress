@@ -38,7 +38,7 @@ const thumbBytes = new Uint8Array([1, 2, 3]);
 async function seed(db: GymDb) {
   await db.programs.add({ id: 'p1', name: 'תוכנית', kind: 'weights', active: true, createdAt: T });
   await db.workouts.add({ id: 'w1', programId: 'p1', name: 'A1', order: 0, archived: false });
-  await db.exercises.add({ id: 'e1', name: 'Pull-up', measure: 'reps', perSide: false, bodyweight: true, archived: false });
+  await db.exercises.add({ id: 'e1', name: 'Pull-up', measure: 'reps', perSide: false, bodyweight: true, weightUnit: 'kg', archived: false });
   await db.workoutExercises.add({
     id: 'we1', workoutId: 'w1', exerciseId: 'e1', order: 0, targetSets: 3, repMin: 5, repMax: 8, restSec: 120, note: 'הערה', archived: false,
   });
@@ -47,8 +47,8 @@ async function seed(db: GymDb) {
     id: 'se1', sessionId: 's1', exerciseId: 'e1', workoutExerciseId: 'we1', exerciseName: 'Pull-up', order: 0, targetSets: 3, note: '',
   });
   await db.setLogs.bulkAdd([
-    { id: 'l1', sessionExerciseId: 'se1', sessionId: 's1', exerciseId: 'e1', setIndex: 0, weightKg: null, reps: 8, side: null, doneAt: T - 100 },
-    { id: 'l2', sessionExerciseId: 'se1', sessionId: 's1', exerciseId: 'e1', setIndex: 1, weightKg: -20, reps: 6, side: null },
+    { id: 'l1', sessionExerciseId: 'se1', sessionId: 's1', exerciseId: 'e1', setIndex: 0, weight: null, unit: 'kg', reps: 8, side: null, doneAt: T - 100 },
+    { id: 'l2', sessionExerciseId: 'se1', sessionId: 's1', exerciseId: 'e1', setIndex: 1, weight: -20, unit: 'kg', reps: 6, side: null },
   ]);
   await db.bodyWeights.add({ id: 'b1', date: '2026-11-29', kg: 80.5 });
   await db.photos.add({
@@ -137,6 +137,45 @@ describe('backup', () => {
     await expect(readBackup(source, zip)).rejects.toThrow(/newer version/);
     const zip2 = await backupWith((m) => ((m.tables as Record<string, unknown>).newTable = []));
     await expect(readBackup(source, zip2)).rejects.toThrow(/unknown data/);
+  });
+
+  it('restores a backup from schema v1 (weightKg) the way the database upgrades', async () => {
+    // Turn the backup into what the v1 app wrote: weightKg, no units.
+    const zip = await backupWith((m) => {
+      m.schemaVersion = 1;
+      const tables = m.tables as Record<string, Record<string, unknown>[]>;
+      for (const row of tables.setLogs!) {
+        row.weightKg = row.weight;
+        delete row.weight;
+        delete row.unit;
+      }
+      for (const row of tables.exercises!) delete row.weightUnit;
+    });
+    const target = freshDb();
+    await target.open();
+    const parsed = await readBackup(target, zip);
+    expect(parsed.counts).toMatchObject({ setLogs: 2, exercises: 1, sessions: 1, photos: 1 });
+    await restoreBackup(target, parsed);
+
+    const before = await dump(source);
+    const after = await dump(target);
+    expect(after.setLogs).toEqual(before.setLogs);
+    expect(after.exercises).toEqual(before.exercises);
+    expect(after.sessions).toEqual(before.sessions);
+    expect(after.photos).toEqual(before.photos);
+    expect(await target.setLogs.get('l2')).toMatchObject({ weight: -20, unit: 'kg' });
+    expect(await target.setLogs.get('l2')).not.toHaveProperty('weightKg');
+  });
+
+  it('keeps lb sets as they are through a backup', async () => {
+    await source.exercises.update('e1', { weightUnit: 'lb' });
+    await source.setLogs.update('l1', { weight: 22.5, unit: 'lb' });
+    const target = freshDb();
+    await target.open();
+    await restoreBackup(target, await readBackup(target, (await createBackup(source, T)).file));
+    expect(await target.setLogs.get('l1')).toMatchObject({ weight: 22.5, unit: 'lb' });
+    expect(await target.setLogs.get('l2')).toMatchObject({ weight: -20, unit: 'kg' });
+    expect((await target.exercises.get('e1'))?.weightUnit).toBe('lb');
   });
 
   it('refuses damaged backups', async () => {

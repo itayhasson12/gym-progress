@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { axis, ChartView, type ChartTheme } from '../components/Chart';
 import { db } from '../db/db';
 import type { EpochMs, WorkoutKind } from '../db/types';
-import { formatCm, formatDate, formatDelta, formatDuration, formatNumber, summarizeSets } from '../lib/format';
+import { formatCm, formatDate, formatDelta, formatDuration, formatNumber, formatWeight, summarizeSets } from '../lib/format';
 import { useLive } from '../lib/useLive';
 import { formatKm, formatPace, formatRunTime } from '../runs/runs';
 import { jerusalemTime, weekStartDate } from '../lib/week';
@@ -306,8 +306,8 @@ function VolumeSection(props: { weeks: StatsWeek[]; range: Range }) {
 function valueText(option: ExerciseOption, value: number, reps?: number): string {
   switch (option.metric) {
     case 'weight': {
-      const kg = option.bodyweight ? (value === 0 ? 'BW' : `BW${value > 0 ? '+' : '−'}${formatNumber(Math.abs(value))}`) : `${formatNumber(value)} kg`;
-      return reps !== undefined ? `${kg} × ${reps}` : kg;
+      const weight = formatWeight(value, option.bodyweight, option.unit);
+      return reps !== undefined ? `${weight} × ${reps}` : weight;
     }
     case 'reps':
       return `${value} reps`;
@@ -320,11 +320,11 @@ function valueText(option: ExerciseOption, value: number, reps?: number): string
 
 function recordText(option: ExerciseOption, r: PersonalRecord): string {
   switch (r.unit) {
-    case 'kg':
+    case 'weight':
       return r.label.startsWith('Most volume')
-        ? `${compactKg(r.value)} kg`
+        ? `${compactKg(r.value)} ${option.unit}`
         : r.label === 'Best est. 1RM'
-          ? `${formatNumber(Math.round(r.value * 2) / 2)} kg`
+          ? `${formatNumber(Math.round(r.value * 2) / 2)} ${option.unit}`
           : valueText(option, r.value, r.reps);
     case 'reps':
       return `${r.value} reps`;
@@ -361,7 +361,7 @@ function ExerciseSection(props: { data: StatsData; range: Range }) {
   let change = '';
   if (first && last && first !== last) {
     const d = valueOf(last) - valueOf(first);
-    const unit = option.metric === 'weight' ? ' kg' : option.metric === 'cm' ? ' cm' : option.metric === 'reps' ? ' reps' : 's';
+    const unit = option.metric === 'weight' ? ` ${option.unit}` : option.metric === 'cm' ? ' cm' : option.metric === 'reps' ? ' reps' : 's';
     change = `${formatDelta(d)}${unit} since ${formatDate(first.at, input.now)}`;
   }
 
@@ -398,7 +398,7 @@ function ExerciseSection(props: { data: StatsData; range: Range }) {
           <span className="stats-headline-title">{showE1rm ? 'Est. 1RM' : METRIC_TITLE[option.metric]}</span>
           {last && (
             <span className="stats-headline-value" dir="auto">
-              {showE1rm ? `${formatNumber(Math.round(valueOf(last) * 2) / 2)} kg` : valueText(option, last.value, last.topReps)}
+              {showE1rm ? `${formatNumber(Math.round(valueOf(last) * 2) / 2)} ${option.unit}` : valueText(option, last.value, last.topReps)}
             </span>
           )}
           {change && <span className="muted small">{change}</span>}
@@ -439,11 +439,11 @@ function ExerciseSection(props: { data: StatsData; range: Range }) {
                       title: (items) => formatDate(points[items[0]!.dataIndex]!.at, input.now),
                       label: (item) => {
                         const p = points[item.dataIndex]!;
-                        return showE1rm ? `Est. 1RM ${formatNumber(Math.round(valueOf(p) * 2) / 2)} kg` : valueText(option, p.value, p.topReps);
+                        return showE1rm ? `Est. 1RM ${formatNumber(Math.round(valueOf(p) * 2) / 2)} ${option.unit}` : valueText(option, p.value, p.topReps);
                       },
                       footer: (items) => {
                         const p = points[items[0]!.dataIndex]!;
-                        return summarizeSets(p.sets, option.measure, option.bodyweight);
+                        return summarizeSets(p.sets, option.measure, option.bodyweight, option.unit);
                       },
                     },
                   },
@@ -452,7 +452,7 @@ function ExerciseSection(props: { data: StatsData; range: Range }) {
             })}
           />
         )}
-        {showE1rm && <p className="stats-note">Estimated from your best set each session: kg × (1 + reps / 30).</p>}
+        {showE1rm && <p className="stats-note">Estimated from your best set each session: weight × (1 + reps / 30).</p>}
       </div>
       {records.length > 0 && (
         <>

@@ -23,11 +23,13 @@ import type {
   SessionExercise,
   SetLog,
   Side,
+  WeightUnit,
   Workout,
   WorkoutExercise,
   WorkoutKind,
 } from '../db/types';
 import { amountFieldOf } from '../lib/format';
+import { convertWeight, roundForEntry } from '../lib/units';
 
 export const DEFAULT_REST_SEC = 90;
 /** An open session with no activity for this long is closed automatically. */
@@ -188,6 +190,8 @@ export interface NewExercise {
   bodyweight: boolean;
   /** Targets apply to each side; sets are logged per side (stretches). */
   perSide?: boolean;
+  /** Default 'kg'. */
+  weightUnit?: WeightUnit;
 }
 
 export async function createExercise(db: GymDb, input: NewExercise): Promise<Exercise> {
@@ -197,17 +201,22 @@ export async function createExercise(db: GymDb, input: NewExercise): Promise<Exe
     measure: input.measure,
     perSide: input.perSide ?? false,
     bodyweight: input.bodyweight,
+    weightUnit: input.weightUnit ?? 'kg',
     archived: false,
   };
   await db.exercises.add(exercise);
   return exercise;
 }
 
-/** Renames the exercise everywhere from now on. Past sessions keep the name they were logged with. */
+/**
+ * Renames the exercise everywhere from now on. Past sessions keep the name they
+ * were logged with. Switching weightUnit only changes how weights are shown and
+ * which unit new sets are saved in: logged sets keep their own unit.
+ */
 export async function updateExercise(
   db: GymDb,
   id: Id,
-  patch: Partial<Pick<Exercise, 'name' | 'bodyweight' | 'perSide'>>,
+  patch: Partial<Pick<Exercise, 'name' | 'bodyweight' | 'perSide' | 'weightUnit'>>,
 ): Promise<void> {
   await db.exercises.update(id, patch.name === undefined ? patch : { ...patch, name: patch.name.trim() });
 }
@@ -495,30 +504,43 @@ export async function getOpenSession(db: GymDb, kind: WorkoutKind): Promise<Sess
   return null;
 }
 
-function emptySet(se: SessionExercise, setIndex: number, side: Side | null = null): SetLog {
+function emptySet(se: SessionExercise, setIndex: number, unit: WeightUnit, side: Side | null = null): SetLog {
   return {
     id: newId(),
     sessionExerciseId: se.id,
     sessionId: se.sessionId,
     exerciseId: se.exerciseId,
     setIndex,
-    weightKg: null,
+    weight: null,
+    unit,
     side,
   };
 }
 
 /** `count` empty sets from `firstIndex` on; per side, each set is an L row then an R row. */
-function emptySets(se: SessionExercise, count: number, perSide: boolean, firstIndex = 0): SetLog[] {
+function emptySets(
+  se: SessionExercise,
+  count: number,
+  exercise: Exercise | undefined,
+  firstIndex = 0,
+  perSide = exercise?.perSide ?? false,
+): SetLog[] {
+  const unit = unitOf(exercise);
   const rows: SetLog[] = [];
   for (let i = 0; i < Math.max(1, count); i++) {
     if (perSide) {
-      rows.push(emptySet(se, firstIndex + rows.length, 'L'));
-      rows.push(emptySet(se, firstIndex + rows.length, 'R'));
+      rows.push(emptySet(se, firstIndex + rows.length, unit, 'L'));
+      rows.push(emptySet(se, firstIndex + rows.length, unit, 'R'));
     } else {
-      rows.push(emptySet(se, firstIndex + i));
+      rows.push(emptySet(se, firstIndex + i, unit));
     }
   }
   return rows;
+}
+
+/** The unit an exercise's new sets are saved in and its weights are shown in. */
+export function unitOf(exercise: Pick<Exercise, 'weightUnit'> | undefined): WeightUnit {
+  return exercise?.weightUnit ?? 'kg';
 }
 
 /** How many earlier rows of a set list have the same side as row i (its set number − 1). */
@@ -573,7 +595,7 @@ export async function startSession(
       );
       await db.sessionExercises.bulkAdd(sessionExercises);
       await db.setLogs.bulkAdd(
-        sessionExercises.flatMap((se, i) => emptySets(se, se.targetSets ?? 1, exercises[i]?.perSide ?? false)),
+        sessionExercises.flatMap((se, i) => emptySets(se, se.targetSets ?? 1, exercises[i])),
       );
       return session;
     },
@@ -594,20 +616,22 @@ async function openSetOf(db: GymDb, setId: Id): Promise<SetLog> {
   return set;
 }
 
-export type SetValues = Pick<SetLog, 'weightKg' | 'reps' | 'seconds' | 'cm'>;
+export type SetValues = Pick<SetLog, 'weight' | 'unit' | 'reps' | 'seconds' | 'cm'>;
 
 /**
- * Changes a set's weight. Like the notes routine ("one weight for all sets"),
- * later unticked sets that had the same weight follow along.
+ * Changes a set's weight, typed in the exercise's current unit. Like the notes
+ * routine ("one weight for all sets"), later unticked sets that had the same
+ * weight follow along.
  */
-export async function setWeight(db: GymDb, setId: Id, weightKg: number | null): Promise<void> {
-  await db.transaction('rw', [db.sessions, db.setLogs], async () => {
+export async function setWeight(db: GymDb, setId: Id, weight: number | null): Promise<void> {
+  await db.transaction('rw', [db.sessions, db.setLogs, db.exercises], async () => {
     const set = await openSetOf(db, setId);
+    const unit = unitOf(await db.exercises.get(set.exerciseId));
     const later = (await db.setLogs.where('sessionExerciseId').equals(set.sessionExerciseId).toArray()).filter(
-      (s) => s.setIndex > set.setIndex && s.doneAt === undefined && s.weightKg === set.weightKg,
+      (s) => s.setIndex > set.setIndex && s.doneAt === undefined && s.weight === set.weight && s.unit === set.unit,
     );
-    await db.setLogs.update(setId, { weightKg });
-    for (const s of later) await db.setLogs.update(s.id, { weightKg });
+    await db.setLogs.update(setId, { weight, unit });
+    for (const s of later) await db.setLogs.update(s.id, { weight, unit });
   });
 }
 
@@ -642,9 +666,20 @@ export async function tickSet(
     const amount = set[amountField] ?? placeholder?.[amountField];
     if (amount === undefined) return false;
 
-    let weightKg = set.weightKg ?? placeholder?.weightKg ?? null;
-    if (exercise?.bodyweight && weightKg === 0) weightKg = null;
-    await db.setLogs.update(setId, { weightKg, [amountField]: amount, doneAt: now });
+    // A typed weight is kept exactly as entered. An empty one takes last time's
+    // in the exercise's current unit: converted and rounded the way it was
+    // shown, when last time was in the other unit.
+    let weight = set.weight;
+    let unit = set.unit;
+    if (weight === null && placeholder && placeholder.weight !== null) {
+      unit = unitOf(exercise);
+      weight =
+        placeholder.unit === unit
+          ? placeholder.weight
+          : roundForEntry(convertWeight(placeholder.weight, placeholder.unit, unit));
+    }
+    if (exercise?.bodyweight && weight === 0) weight = null;
+    await db.setLogs.update(setId, { weight, unit, [amountField]: amount, doneAt: now });
     return true;
   });
 }
@@ -680,10 +715,16 @@ export async function addSet(db: GymDb, sessionExerciseId: Id): Promise<void> {
     await requireOpen(db, se.sessionId);
     const sets = await db.setLogs.where('sessionExerciseId').equals(se.id).toArray();
     const last = sets.sort((a, b) => a.setIndex - b.setIndex).at(-1);
-    const perSide = last ? last.side !== null : ((await db.exercises.get(se.exerciseId))?.perSide ?? false);
-    const added = emptySets(se, 1, perSide, (last?.setIndex ?? -1) + 1);
+    const exercise = await db.exercises.get(se.exerciseId);
+    const perSide = last ? last.side !== null : (exercise?.perSide ?? false);
+    const added = emptySets(se, 1, exercise, (last?.setIndex ?? -1) + 1, perSide);
     // Carry the weight forward, like a new line in the notes.
-    if (last) for (const set of added) set.weightKg = last.weightKg;
+    if (last) {
+      for (const set of added) {
+        set.weight = last.weight;
+        set.unit = last.unit;
+      }
+    }
     await db.setLogs.bulkAdd(added);
   });
 }
@@ -765,7 +806,7 @@ async function newTodayOnly(
   const previous = await previousSets(db, { workoutExerciseId: null, exerciseId }, sessionId);
   const previousCount = previous && (exercise.perSide ? Math.ceil(previous.sets.length / 2) : previous.sets.length);
   const count = se.targetSets ?? previousCount ?? DEFAULT_TODAY_ONLY_SETS;
-  await db.setLogs.bulkAdd(emptySets(se, count, exercise.perSide));
+  await db.setLogs.bulkAdd(emptySets(se, count, exercise));
   return se;
 }
 

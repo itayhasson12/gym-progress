@@ -30,6 +30,8 @@ Personal, single-user workout tracker for iPhone. Built as an installable PWA
 - Any schema change needs a Dexie version migration. Data loss is the worst possible bug.
 - Never edit a released `db.version(n)` in `src/db/db.ts`. Add `n+1` with an upgrade
   function and a test that seeds the old version, opens the new one and checks nothing was lost.
+- Schema changes: Dexie upgrade() only, never drop data; include a migration test from
+  the previous schema and keep old backups importable.
 - Keep dependencies minimal. Ask before adding one.
 - Timers: derive remaining time from timestamps; never accumulate setInterval ticks.
 

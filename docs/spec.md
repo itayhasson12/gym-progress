@@ -11,6 +11,10 @@ runs, stretches and stats.
 1. **Weights** (MVP)
 2. **Abs** (MVP — same structure as Weights; exercises measured in reps or seconds, e.g. plank).
    Abs is its own workout/session even when done on the same day as weights.
+   A "Core" circuit workout is added once on startup (`src/workouts/abs.ts`, `meta.coreSeeded`):
+   to the active abs program, else in a new "Core" program; skipped if a Core workout exists.
+   Hanging knee raise, ab wheel rollout, Pallof press (lb), cable crunch (lb), 3 rounds; the
+   progression rule is in the first exercise's note (workouts have no note).
 3. **Stretches** (Phase 6 — same structure, sets measured in seconds, per side where
    relevant, run with the guided timer)
 4. **Runs** (Phase 8 — entered by hand after the run; see "Runs")
@@ -41,6 +45,16 @@ Weights, Abs and Stretches share one generic "workout" implementation, parameter
   The countdown is derived from `doneAt`, so it survives a relaunch. Tapping it dismisses it.
 - **Bodyweight exercises** (flag on the exercise): the weight is the added load,
   +10 belt = 10, assisted by 20 = −20, plain bodyweight = null (0 typed = null).
+- **Units**: each exercise has a kg/lb unit (e.g. cable stacks in lb). Sets
+  store the value and unit as entered; display/prefill/deltas convert to the
+  exercise's current unit. Switching units never rewrites history.
+  The toggle is in the exercise editor and in the exercise's ••• menu during a
+  session. Shown rounded to 1 decimal, no trailing ".0" (a typed 1.25 stays).
+  Accepting a placeholder from the other unit saves the rounded value shown.
+  Stats volume ("Weights kg") sums across exercises, so it's always in kg.
+- **Circuits**: no special feature. Rest 0 between moves, round rest on
+  the last exercise; sets can be logged in any order. A set with rest 0 shows no
+  rest timer (and asks for no rest alert), but ends the previous rest.
 - **Exercise note**: persistent, carries over to following weeks until edited.
 - **Session note**: belongs to that session only.
 - Manage templates: add / rename / reorder / archive workouts and exercises.
@@ -241,8 +255,8 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
 ```
 programs:         id, name, kind ('weights'|'abs'|'stretches'), active, createdAt, archivedAt?
 workouts:         id, programId, name, order, archived
-exercises:        id, name, measure ('reps'|'seconds'|'cm'), perSide (default false), bodyweight?, archived
-                  (global library)
+exercises:        id, name, measure ('reps'|'seconds'|'cm'), perSide (default false), bodyweight?,
+                  weightUnit ('kg'|'lb'), archived     (global library)
 workoutExercises: id, workoutId, exerciseId, order, targetSets, repMin?, repMax?,
                   targetSeconds?, restSec?, note, archived, clonedFromId?
 sessions:         id, workoutId, startedAt, finishedAt? (unset = in progress), note,
@@ -251,7 +265,8 @@ sessionExercises: id, sessionId, exerciseId, workoutExerciseId (null = today-onl
                   exerciseName, order, targetSets?, repMin?, repMax?, targetSeconds?,
                   restSec?, note
 setLogs:          id, sessionExerciseId, sessionId, exerciseId, setIndex,
-                  weightKg (null = bodyweight), reps?, seconds?, cm?, side ('L'|'R', null = not per side),
+                  weight (null = bodyweight), unit ('kg'|'lb'), reps?, seconds?, cm?,
+                  side ('L'|'R', null = not per side),
                   doneAt? (tick time; only unticked while the session is open)
 bodyWeights:      id, date, kg, enteredAt? (when last saved)
 photos:           id, takenAt, sessionId?, blob, thumb, enteredAt? (when added)
@@ -269,7 +284,9 @@ meta:             key, value   (lastBackupAt, sideSwitchSec, ...)
 - IndexedDB can't index booleans, so `active`, `archived` and `perSide` are filtered in memory.
 - The schema version is Dexie's own (`db.verno`), not a `meta` key. `meta` settings
   fall back to their defaults when unset.
-- Schema and version history: `src/db/db.ts`.
+- Schema and version history: `src/db/db.ts`. v2 (weight units) copied every
+  `setLogs.weightKg` to `weight` with `unit: 'kg'` and set `weightUnit: 'kg'` on every
+  exercise. The same row upgrades (`src/db/migrations.ts`) run on import of an older backup.
 
 ## Phases
 

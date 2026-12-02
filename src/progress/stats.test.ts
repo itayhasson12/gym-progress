@@ -19,12 +19,12 @@ import {
 
 const NOW = jerusalemTime('2026-12-01', 18); // Tuesday; week of Sun 29 Nov
 
-const bench: Exercise = { id: 'bench', name: 'Bench press', measure: 'reps', perSide: false, archived: false };
-const pullUp: Exercise = { id: 'pull', name: 'Pull-up', measure: 'reps', perSide: false, bodyweight: true, archived: false };
-const crunch: Exercise = { id: 'crunch', name: 'Crunch', measure: 'reps', perSide: false, bodyweight: true, archived: false };
-const plank: Exercise = { id: 'plank', name: 'Plank', measure: 'seconds', perSide: false, bodyweight: true, archived: false };
-const hamstring: Exercise = { id: 'ham', name: 'Hamstring', measure: 'seconds', perSide: true, archived: false };
-const toeTouch: Exercise = { id: 'toe', name: 'Toe touch', measure: 'cm', perSide: false, archived: false };
+const bench: Exercise = { id: 'bench', name: 'Bench press', measure: 'reps', perSide: false, weightUnit: 'kg', archived: false };
+const pullUp: Exercise = { id: 'pull', name: 'Pull-up', measure: 'reps', perSide: false, bodyweight: true, weightUnit: 'kg', archived: false };
+const crunch: Exercise = { id: 'crunch', name: 'Crunch', measure: 'reps', perSide: false, bodyweight: true, weightUnit: 'kg', archived: false };
+const plank: Exercise = { id: 'plank', name: 'Plank', measure: 'seconds', perSide: false, bodyweight: true, weightUnit: 'kg', archived: false };
+const hamstring: Exercise = { id: 'ham', name: 'Hamstring', measure: 'seconds', perSide: true, weightUnit: 'kg', archived: false };
+const toeTouch: Exercise = { id: 'toe', name: 'Toe touch', measure: 'cm', perSide: false, weightUnit: 'kg', archived: false };
 
 type SetSpec = [number | null, number] | [number | null, number, Side];
 
@@ -46,14 +46,15 @@ function input(sessions: { date: string; kind?: WorkoutKind; ex: { e: Exercise; 
     s.ex.forEach(({ e, sets }, order) => {
       const se: SessionExercise = { id: newId(), sessionId: session.id, exerciseId: e.id, workoutExerciseId: null, exerciseName: e.name, order, note: '' };
       out.sessionExercises.push(se);
-      sets.forEach(([weightKg, amount, side], setIndex) => {
+      sets.forEach(([weight, amount, side], setIndex) => {
         out.setLogs.push({
           id: newId(),
           sessionExerciseId: se.id,
           sessionId: session.id,
           exerciseId: e.id,
           setIndex,
-          weightKg,
+          weight,
+          unit: 'kg',
           side: side ?? null,
           [e.measure]: amount,
         } as SetLog);
@@ -239,8 +240,8 @@ describe('loadStats', () => {
       { id: 's2', workoutId: 'w', startedAt: at + 2, note: '' }, // still open
     ]);
     await db.setLogs.bulkAdd([
-      { id: 'a', sessionExerciseId: 'x', sessionId: 's1', exerciseId: 'bench', setIndex: 0, weightKg: 60, reps: 8, side: null },
-      { id: 'b', sessionExerciseId: 'y', sessionId: 's2', exerciseId: 'bench', setIndex: 0, weightKg: 100, reps: 8, side: null },
+      { id: 'a', sessionExerciseId: 'x', sessionId: 's1', exerciseId: 'bench', setIndex: 0, weight: 60, unit: 'kg', reps: 8, side: null },
+      { id: 'b', sessionExerciseId: 'y', sessionId: 's2', exerciseId: 'bench', setIndex: 0, weight: 100, unit: 'kg', reps: 8, side: null },
     ]);
     await db.bodyWeights.bulkAdd([
       { id: 'bw2', date: '2026-11-20', kg: 80 },

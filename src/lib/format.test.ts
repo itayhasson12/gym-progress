@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { SetLog } from '../db/types';
+import type { SetLog, WeightUnit } from '../db/types';
 import { formatDuration, formatTarget, formatWeight, parseDuration, parseNumber, summarizeSets } from './format';
 
-const set = (weightKg: number | null, reps?: number, seconds?: number): SetLog => ({
+const set = (weight: number | null, reps?: number, seconds?: number, unit: WeightUnit = 'kg'): SetLog => ({
   id: 'x',
   sessionExerciseId: 'x',
   sessionId: 'x',
   exerciseId: 'x',
   setIndex: 0,
-  weightKg,
+  weight,
+  unit,
   reps,
   seconds,
   side: null,
@@ -48,8 +49,8 @@ describe('format', () => {
   });
 
   it('set summaries like the notes', () => {
-    expect(summarizeSets([set(null, 8), set(null, 8), set(null, 5)], 'reps', true)).toBe('BW — 8, 8, 5');
-    expect(summarizeSets([set(60, 8), set(62.5, 6)], 'reps', false)).toBe('60 kg × 8, 62.5 kg × 6');
-    expect(summarizeSets([set(null, undefined, 45), set(null, undefined, 40)], 'seconds', true)).toBe('45s, 40s');
+    expect(summarizeSets([set(null, 8), set(null, 8), set(null, 5)], 'reps', true, 'kg')).toBe('BW — 8, 8, 5');
+    expect(summarizeSets([set(60, 8), set(62.5, 6)], 'reps', false, 'kg')).toBe('60 kg × 8, 62.5 kg × 6');
+    expect(summarizeSets([set(null, undefined, 45), set(null, undefined, 40)], 'seconds', true, 'kg')).toBe('45s, 40s');
   });
 });
