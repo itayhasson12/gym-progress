@@ -52,6 +52,11 @@ Weights, Abs and Stretches share one generic "workout" implementation, parameter
   session. Shown rounded to 1 decimal, no trailing ".0" (a typed 1.25 stays).
   Accepting a placeholder from the other unit saves the rounded value shown.
   Stats volume ("Weights kg") sums across exercises, so it's always in kg.
+  **Relabel**: the v2 upgrade marked every older set kg. When an exercise's logged sets
+  are labelled with the other unit, its editor offers "Past sets were in lb" (or kg):
+  after a confirmation, every logged set of that exercise gets that unit with its
+  number unchanged, and the exercise switches to it. The only edit to logged sets
+  besides deleting a session (asked for by the user).
 - **Circuits**: no special feature. Rest 0 between moves, round rest on
   the last exercise; sets can be logged in any order. A set with rest 0 shows no
   rest timer (and asks for no rest alert), but ends the previous rest.

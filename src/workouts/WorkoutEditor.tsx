@@ -94,7 +94,8 @@ export function WorkoutEditor({ kind, workoutId }: { kind: WorkoutKind; workoutI
       if (
         changes.name !== exercise.name ||
         changes.bodyweight !== (exercise.bodyweight ?? false) ||
-        changes.perSide !== exercise.perSide
+        changes.perSide !== exercise.perSide ||
+        changes.weightUnit !== (exercise.weightUnit ?? 'kg')
       ) {
         await updateExercise(db, exercise.id, changes);
       }
