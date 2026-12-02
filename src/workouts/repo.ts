@@ -2,8 +2,10 @@
 // Every function takes the database first so tests can use their own.
 //
 // Rules (docs/spec.md):
-// - Finished sessions are history: nothing here edits them. The only exception
-//   is deleting one outright, when the user asks to (deleteFinishedSession).
+// - Finished sessions are history: nothing here edits them. The exceptions,
+//   asked for by the user: deleting one outright (deleteFinishedSession), and
+//   relabelling an exercise's sets kg ↔ lb without changing the numbers
+//   (relabelSetUnits).
 // - A session starts only from an explicit Start. Its sets begin empty; the
 //   previous session's values are placeholders until the set is ticked.
 // - Finishing drops unticked sets and exercises with no ticked sets. A session
@@ -219,6 +221,36 @@ export async function updateExercise(
   patch: Partial<Pick<Exercise, 'name' | 'bodyweight' | 'perSide' | 'weightUnit'>>,
 ): Promise<void> {
   await db.exercises.update(id, patch.name === undefined ? patch : { ...patch, name: patch.name.trim() });
+}
+
+/**
+ * How many logged sets with a weight of this exercise are labelled with
+ * another unit than `unit` (e.g. kg from before units existed).
+ */
+export async function countSetsNotIn(db: GymDb, exerciseId: Id, unit: WeightUnit): Promise<number> {
+  return db.setLogs
+    .where('exerciseId')
+    .equals(exerciseId)
+    .filter((s) => s.weight !== null && s.unit !== unit)
+    .count();
+}
+
+/**
+ * "Past sets were in lb": relabels every logged set of an exercise to `unit`,
+ * keeping each number exactly as it is (no conversion), and makes it the
+ * exercise's unit. For history the v1 → v2 upgrade labelled kg although the
+ * machine was in lb. The one edit to history allowed besides deletions
+ * (CLAUDE.md); only the `unit` field changes. Returns how many sets with a
+ * weight were relabelled.
+ */
+export async function relabelSetUnits(db: GymDb, exerciseId: Id, unit: WeightUnit): Promise<number> {
+  return db.transaction('rw', [db.setLogs, db.exercises], async () => {
+    const sets = await db.setLogs.where('exerciseId').equals(exerciseId).toArray();
+    const other = sets.filter((s) => s.unit !== unit);
+    for (const set of other) await db.setLogs.update(set.id, { unit });
+    await db.exercises.update(exerciseId, { weightUnit: unit });
+    return other.filter((s) => s.weight !== null).length;
+  });
 }
 
 // ---------------------------------------------------------------- Template slots

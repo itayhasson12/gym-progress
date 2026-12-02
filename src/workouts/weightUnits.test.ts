@@ -9,11 +9,13 @@ import {
   addSet,
   addSlot,
   addWorkout,
+  countSetsNotIn,
   createExercise,
   createProgram,
   finishSession,
   loadSessionView,
   placeholderFor,
+  relabelSetUnits,
   setAmount,
   setWeight,
   startSession,
@@ -155,5 +157,31 @@ describe('weight units', () => {
     const weeks = buildStatsWeeks(input);
     const tonnage = weeks.map((w) => Math.round(w.tonnageKg * 10) / 10).filter((t) => t > 0);
     expect(tonnage).toEqual([400, Math.round(50 * 0.45359237 * 20 * 10) / 10]);
+  });
+
+  it('"past sets were in lb" relabels only the unit, never the numbers', async () => {
+    const { workout, cable } = await setup();
+    await logSession(workout.id, T - DAY, [50, 50]);
+    await logSession(workout.id, T, [55, null]);
+    const other = await createExercise(db, { name: 'Bench', measure: 'reps', bodyweight: false });
+    await db.setLogs.add({
+      id: 'other', sessionExerciseId: 'x', sessionId: 'x', exerciseId: other.id, setIndex: 0, weight: 60, unit: 'kg', reps: 5, side: null,
+    });
+    const before = await db.setLogs.orderBy('id').toArray();
+
+    expect(await countSetsNotIn(db, cable.id, 'lb')).toBe(3); // the null weight doesn't count
+    expect(await relabelSetUnits(db, cable.id, 'lb')).toBe(3);
+
+    const after = await db.setLogs.orderBy('id').toArray();
+    expect(after).toEqual(before.map((s) => (s.exerciseId === cable.id ? { ...s, unit: 'lb' } : s)));
+    expect((await db.exercises.get(cable.id))?.weightUnit).toBe('lb');
+    expect(await countSetsNotIn(db, cable.id, 'lb')).toBe(0);
+    expect(await db.setLogs.get('other')).toMatchObject({ weight: 60, unit: 'kg' });
+    // Now shown as logged, not converted.
+    const history = await readHistory(db);
+    const ex = buildWeeks({ ...history, photos: [], now: T })[0]!.exercises.find((e) => e.exerciseId === cable.id)!;
+    expect(summarizeSets(ex.sets, 'reps', false, ex.unit)).toBe('55 lb × 10, BW × 10');
+    // Running it again changes nothing.
+    expect(await relabelSetUnits(db, cable.id, 'lb')).toBe(0);
   });
 });

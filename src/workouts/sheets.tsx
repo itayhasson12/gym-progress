@@ -4,7 +4,7 @@ import { db } from '../db/db';
 import type { Exercise, Measure, WeightUnit, WorkoutKind } from '../db/types';
 import { formatDuration, formatNumber, parseDuration, parseNumber } from '../lib/format';
 import { useLive } from '../lib/useLive';
-import { createExercise, listExercises, type SlotTarget } from './repo';
+import { countSetsNotIn, createExercise, listExercises, relabelSetUnits, type SlotTarget } from './repo';
 
 /** Pick an exercise from the global library, or create a new one. */
 export function ExercisePicker(props: {
@@ -167,6 +167,22 @@ export function SlotEditor(props: {
   const [perSide, setPerSide] = useState(exercise.perSide);
   const [weightUnit, setWeightUnit] = useState<WeightUnit>(exercise.weightUnit ?? 'kg');
   const stretches = props.kind === 'stretches';
+  const showUnit = !stretches && exercise.measure !== 'cm';
+  // Logged sets labelled with the other unit (e.g. kg from before units existed).
+  const mislabelled = useLive(
+    () => (showUnit && !props.isNew ? countSetsNotIn(db, exercise.id, weightUnit) : Promise.resolve(0)),
+    [exercise.id, weightUnit, showUnit, props.isNew],
+  );
+  const otherUnit: WeightUnit = weightUnit === 'kg' ? 'lb' : 'kg';
+  const relabel = () => {
+    const n = mislabelled ?? 0;
+    const sets = n === 1 ? '1 logged set' : `${n} logged sets`;
+    const text =
+      `Relabel ${sets} of ${exercise.name} from ${otherUnit} to ${weightUnit}? ` +
+      `The numbers stay as they are (50 ${otherUnit} becomes 50 ${weightUnit}), for when the machine ` +
+      `was really in ${weightUnit}. This changes past workouts, weeks and stats.`;
+    if (window.confirm(text)) act(relabelSetUnits(db, exercise.id, weightUnit));
+  };
   const [sets, setSets] = useState(numText(initial.targetSets));
   const [repMin, setRepMin] = useState(numText(initial.repMin));
   const [repMax, setRepMax] = useState(numText(initial.repMax));
@@ -227,11 +243,24 @@ export function SlotEditor(props: {
         <input type="checkbox" checked={perSide} onChange={(e) => setPerSide(e.target.checked)} />
         Per side (left and right logged separately)
       </label>
-      {!stretches && exercise.measure !== 'cm' && (
+      {showUnit && (
         <div className="field">
           <span className="field-label">Weight unit</span>
           <UnitToggle value={weightUnit} onChange={setWeightUnit} />
-          <span className="field-hint">For machines in lb. Past sets keep the unit they were logged in.</span>
+          <span className="field-hint">
+            For machines in lb. Past sets keep the unit they were logged in and are shown converted.
+          </span>
+          {mislabelled !== undefined && mislabelled > 0 && (
+            <div className="relabel-box">
+              <span className="field-hint">
+                {mislabelled === 1 ? '1 logged set is' : `${mislabelled} logged sets are`} labelled {otherUnit}.
+                If they were really {weightUnit}, relabel them: the numbers stay as they are.
+              </span>
+              <button type="button" className="button-plain relabel-button" onClick={relabel}>
+                Past sets were in {weightUnit}…
+              </button>
+            </div>
+          )}
         </div>
       )}
 
