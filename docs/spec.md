@@ -192,7 +192,9 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
   Side-by-side compare of any two photos (older on the left, with that week's body weight).
   Compare shows the linked session's workout (e.g. 'After A1 · Weights'). A standalone
   photo can be linked to a session finished the same day ("Link to today's A1", on by
-  default; Weights first, then Abs, then Stretches).
+  default; Weights first, then Abs, then Stretches). A saved unlinked photo's screen offers
+  "Link to A1" for each Weights workout finished the day it was taken (for photos added
+  before linking existed); only the photo's `sessionId` changes.
 - **Weekly view**: one card per week (Sun–Sat): sessions done, per-exercise
   changes vs previous week, compared per workoutExercise (not across workouts), body
   weight delta, photos. Computed, not stored

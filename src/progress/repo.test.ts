@@ -9,9 +9,11 @@ import {
   deleteBodyWeight,
   deletePhoto,
   linkedSession,
+  linkPhoto,
   listBodyWeights,
   saveBodyWeight,
   sessionFinishedOn,
+  sessionsFinishedOn,
   weekOf,
 } from './repo';
 
@@ -144,6 +146,25 @@ describe('photo ↔ session link', () => {
     expect((await sessionFinishedOn(db, '2026-11-30'))?.sessionId).toBe('late');
     expect(await sessionFinishedOn(db, '2026-11-29')).toBeNull();
     expect(await sessionFinishedOn(db, '2026-12-02')).toBeNull();
+    expect((await sessionsFinishedOn(db, '2026-12-01')).map((s) => [s.sessionId, s.kind])).toEqual([
+      ['lift', 'weights'],
+      ['core1', 'abs'],
+    ]);
+  });
+
+  it('links a saved standalone photo to a finished session, touching nothing else', async () => {
+    const db = freshDb();
+    await seed(db);
+    const [id] = await addPhotos(db, [{ takenAt: jerusalemTime('2026-12-01', 19), blob: jpeg(5), thumb: jpeg(1) }], undefined, NOW);
+    const before = await db.photos.get(id!);
+    const sessionBefore = await db.sessions.get('lift');
+    await linkPhoto(db, id!, 'lift');
+    expect(await db.photos.get(id!)).toEqual({ ...before, sessionId: 'lift' });
+    expect(await db.sessions.get('lift')).toEqual(sessionBefore);
+    expect(await linkedSession(db, (await db.photos.get(id!))!.sessionId)).toMatchObject({ workoutName: 'A1', kind: 'weights' });
+    await expect(linkPhoto(db, id!, 'open')).rejects.toThrow();
+    await expect(linkPhoto(db, 'missing', 'lift')).rejects.toThrow();
+    expect((await db.photos.get(id!))?.sessionId).toBe('lift');
   });
 });
 

@@ -1201,6 +1201,15 @@ textarea.text-field {
 .photo-caption {
   margin: 12px 0 0;
 }
+.photo-link-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+.photo-link-actions .section-footer {
+  margin-top: 0;
+}
 
 /* Compare */
 .compare {
