@@ -20,7 +20,8 @@ function input(
     kind?: WorkoutKind;
     name?: string;
     finished?: boolean;
-    ex: { e: Exercise; sets: [number | null, number][] }[];
+    /** `slot` defaults to `<workout name>/<exercise id>`; null = today-only. */
+    ex: { e: Exercise; sets: [number | null, number][]; slot?: string | null }[];
   }[],
   extra: Partial<WeeksInput> = {},
 ): WeeksInput {
@@ -39,8 +40,9 @@ function input(
     const session: Session = { id: newId(), workoutId: 'w', startedAt: jerusalemTime(s.date, 18), finishedAt: jerusalemTime(s.date, 19), note: '' };
     out.sessions.push(session);
     out.sessionInfo.set(session.id, { kind: s.kind ?? 'weights', workoutName: s.name ?? 'A1' });
-    s.ex.forEach(({ e, sets }, order) => {
-      const se: SessionExercise = { id: newId(), sessionId: session.id, exerciseId: e.id, workoutExerciseId: null, exerciseName: e.name, order, note: '' };
+    s.ex.forEach(({ e, sets, slot }, order) => {
+      const workoutExerciseId = slot === undefined ? `${s.name ?? 'A1'}/${e.id}` : slot;
+      const se: SessionExercise = { id: newId(), sessionId: session.id, exerciseId: e.id, workoutExerciseId, exerciseName: e.name, order, note: '' };
       out.sessionExercises.push(se);
       sets.forEach(([weight, amount], setIndex) => {
         const log: SetLog = {
@@ -102,18 +104,85 @@ describe('buildWeeks', () => {
     });
   });
 
-  it('uses the best session when an exercise was done twice in a week', () => {
+  it('uses the best session when a workout slot was done twice in a week', () => {
     const weeks = buildWeeks(
       input([
         { date: '2026-11-22', ex: [{ e: bench, sets: [[60, 8]] }] },
-        { date: '2026-11-29', name: 'A1', ex: [{ e: bench, sets: [[57.5, 8]] }] },
-        { date: '2026-12-01', name: 'A2', ex: [{ e: bench, sets: [[62.5, 5]] }] },
+        { date: '2026-11-29', ex: [{ e: bench, sets: [[57.5, 8]] }] },
+        { date: '2026-12-01', ex: [{ e: bench, sets: [[62.5, 5]] }] },
       ]),
     );
+    expect(weeks[0]!.exercises).toHaveLength(1);
     const ex = weeks[0]!.exercises[0]!;
     expect(ex.sets.map((s) => s.weight)).toEqual([62.5]);
     expect(ex.change).toEqual({ type: 'weight', deltaWeight: 2.5, unit: 'kg', since: '2026-11-22' });
-    expect(weeks[0]!.sessions.map((s) => s.workoutName)).toEqual(['A1', 'A2']);
+  });
+
+  it('compares the same exercise per workout, never across workouts', () => {
+    const weeks = buildWeeks(
+      input([
+        // Heavy bench in A1, light bench in B1.
+        { date: '2026-11-15', name: 'A1', ex: [{ e: bench, sets: [[80, 5]] }] },
+        { date: '2026-11-17', name: 'B1', ex: [{ e: bench, sets: [[50, 12]] }] },
+        { date: '2026-11-22', name: 'A1', ex: [{ e: bench, sets: [[82.5, 5]] }] },
+        // B1 skipped a week; A1 skipped this week.
+        { date: '2026-12-01', name: 'B1', ex: [{ e: bench, sets: [[50, 12], [50, 10]] }] },
+      ]),
+    );
+    const [thisWeek, lastWeek, first] = weeks;
+    expect(first!.exercises.map((e) => [e.workoutName, e.change.type])).toEqual([['A1', 'new'], ['B1', 'new']]);
+    // A1 bench vs A1 bench (80), not vs B1's 50.
+    expect(lastWeek!.exercises.map((e) => [e.workoutName, e.change])).toEqual([
+      ['A1', { type: 'weight', deltaWeight: 2.5, unit: 'kg', since: '2026-11-15' }],
+    ]);
+    // B1 bench vs B1 bench two weeks ago (50 × 12), not vs A1's 82.5 last week.
+    expect(thisWeek!.exercises.map((e) => [e.workoutName, e.change])).toEqual([
+      ['B1', { type: 'amount', delta: 10, since: '2026-11-15' }],
+    ]);
+    expect(lastWeek!.up).toBe(1);
+    expect(thisWeek!.down).toBe(0);
+  });
+
+  it('lists both when an exercise is in two workouts the same week', () => {
+    const weeks = buildWeeks(
+      input([
+        { date: '2026-11-29', name: 'A1', ex: [{ e: bench, sets: [[80, 5]] }] },
+        { date: '2026-12-01', name: 'B1', ex: [{ e: bench, sets: [[50, 12]] }] },
+      ]),
+    );
+    expect(weeks[0]!.exercises.map((e) => [e.workoutName, e.sets[0]!.weight])).toEqual([['A1', 80], ['B1', 50]]);
+    expect(new Set(weeks[0]!.exercises.map((e) => e.key)).size).toBe(2);
+  });
+
+  it('follows "Start new program" copies back to the original slot', () => {
+    const weeks = buildWeeks(
+      input(
+        [
+          { date: '2026-11-22', name: 'A1', ex: [{ e: bench, sets: [[80, 5]], slot: 'old-a1-bench' }] },
+          { date: '2026-11-30', name: 'A1', ex: [{ e: bench, sets: [[85, 5]], slot: 'new-a1-bench' }] },
+        ],
+        {
+          workoutExercises: [
+            { id: 'old-a1-bench', workoutId: 'old', exerciseId: 'bench', order: 0, targetSets: 3, note: '', archived: true },
+            { id: 'new-a1-bench', workoutId: 'new', exerciseId: 'bench', order: 0, targetSets: 3, note: '', archived: false, clonedFromId: 'old-a1-bench' },
+          ],
+        },
+      ),
+    );
+    expect(weeks[0]!.exercises[0]!.change).toEqual({ type: 'weight', deltaWeight: 5, unit: 'kg', since: '2026-11-22' });
+  });
+
+  it('does not compare today-only exercises', () => {
+    const weeks = buildWeeks(
+      input([
+        { date: '2026-11-22', ex: [{ e: bench, sets: [[60, 8]] }] },
+        { date: '2026-11-30', ex: [{ e: bench, sets: [[50, 8]], slot: null }] },
+        { date: '2026-12-01', ex: [{ e: bench, sets: [[55, 8]], slot: null }] },
+      ]),
+    );
+    expect(weeks[0]!.exercises.map((e) => [e.change, e.sets[0]!.weight])).toEqual([[{ type: 'todayOnly' }, 55]]);
+    expect(weeks[0]!.up + weeks[0]!.down).toBe(0);
+    expect(formatChange({ type: 'todayOnly' }, 'reps')).toBe('today only');
   });
 
   it('counts a drop as down', () => {

@@ -2,13 +2,24 @@ import { useState } from 'react';
 import { ChevronLeftIcon } from '../components/Icons';
 import { act, navigate } from '../components/ui';
 import { db } from '../db/db';
-import type { Id, Photo } from '../db/types';
+import type { Id, Photo, WorkoutKind } from '../db/types';
 import { formatDate, formatNumber, formatTime } from '../lib/format';
 import { useLive } from '../lib/useLive';
 import { useObjectUrl } from '../lib/useObjectUrl';
 import { daysBetween, isoDateOf } from '../lib/week';
 import { PhotoGrid } from './PhotoGrid';
-import { bodyWeightInWeek, deletePhoto, listPhotos } from './repo';
+import { bodyWeightInWeek, deletePhoto, linkedSession, listPhotos, type LinkedSession } from './repo';
+
+const KIND_NAMES: Record<WorkoutKind, string> = { weights: 'Weights', abs: 'Abs', stretches: 'Stretches' };
+
+/** "After A1 · Weights" (the workout name is often Hebrew). */
+export function AfterLabel({ linked }: { linked: LinkedSession }) {
+  return (
+    <>
+      After <bdi>{linked.workoutName}</bdi> · {KIND_NAMES[linked.kind]}
+    </>
+  );
+}
 
 function BackToProgress() {
   return (
@@ -26,14 +37,12 @@ export function PhotoScreen({ photoId }: { photoId: Id }) {
   const data = useLive(async () => {
     const photo = await db.photos.get(photoId);
     if (!photo) return null;
-    const session = photo.sessionId ? await db.sessions.get(photo.sessionId) : undefined;
-    const workout = session ? await db.workouts.get(session.workoutId) : undefined;
-    const program = workout ? await db.programs.get(workout.programId) : undefined;
+    const linked = await linkedSession(db, photo.sessionId);
     const kg = (await bodyWeightInWeek(db, isoDateOf(photo.takenAt)))?.kg;
     return {
       photo,
       kg,
-      from: session && workout && program ? { href: `#/${program.kind}/session/${session.id}`, name: workout.name } : null,
+      from: linked ? { href: `#/${linked.kind}/session/${linked.sessionId}`, linked } : null,
     };
   }, [photoId]);
   const url = useObjectUrl(data?.photo.blob);
@@ -73,8 +82,8 @@ export function PhotoScreen({ photoId }: { photoId: Id }) {
         {data.from && (
           <>
             <br />
-            <a href={data.from.href} dir="auto">
-              After {data.from.name}
+            <a href={data.from.href}>
+              <AfterLabel linked={data.from.linked} />
             </a>
           </>
         )}
@@ -134,12 +143,21 @@ export function CompareScreen({ firstId }: { firstId?: Id }) {
 function CompareSide({ photo }: { photo: Photo }) {
   const url = useObjectUrl(photo.blob);
   const kg = useLive(async () => (await bodyWeightInWeek(db, isoDateOf(photo.takenAt)))?.kg ?? null, [photo.takenAt]);
+  const linked = useLive(() => linkedSession(db, photo.sessionId), [photo.sessionId]);
   return (
     <figure className="compare-side">
       <div className="compare-frame">{url && <img src={url} alt="" />}</div>
       <figcaption className="small">
         {formatDate(photo.takenAt)}
         {kg != null && <span className="muted"> · {formatNumber(kg)} kg</span>}
+        {linked && (
+          <>
+            <br />
+            <span className="muted">
+              <AfterLabel linked={linked} />
+            </span>
+          </>
+        )}
       </figcaption>
     </figure>
   );

@@ -96,9 +96,10 @@ and history are tracked per exercise, so they survive any template change.
   the old program is archived and still browsable. One active program per kind.
 - **Today-only change** (machine taken): in a session, swap or add an exercise
   without touching the template.
-- **Prefill rule** (placeholders): last finished log of that template slot, following
-  `clonedFromId` back through "Start new program" copies; fallback to the last log of
-  that exercise anywhere; else empty.
+- **Prefill rule** (placeholders): last log of that workoutExercise (same exercise in the
+  same workout, following `clonedFromId` back through "Start new program" copies);
+  fallback to the last log of that exercise in any workout; else empty. The same exercise
+  in different workouts is tracked separately (e.g. heavy vs light bench).
 
 ## Timer (shared)
 
@@ -189,17 +190,23 @@ One Timer component, used by the Weights/Abs rest timer and the Stretches guided
   Finishing a live Weights session lands on its summary, which offers "Add progress
   photo" (linked by `sessionId`). Photos can be deleted (after a confirmation).
   Side-by-side compare of any two photos (older on the left, with that week's body weight).
+  Compare shows the linked session's workout (e.g. 'After A1 · Weights'). A standalone
+  photo can be linked to a session finished the same day ("Link to today's A1", on by
+  default; Weights first, then Abs, then Stretches).
 - **Weekly view**: one card per week (Sun–Sat): sessions done, per-exercise
-  changes vs previous week, body weight delta, photos. Computed, not stored
+  changes vs previous week, compared per workoutExercise (not across workouts), body
+  weight delta, photos. Computed, not stored
   (`src/progress/weeks.ts`). Weeks with no session, run, body weight or photo are skipped;
   the current week is always shown once there's any data. Tapping a card opens the
   week (`#/progress/week/<Sunday>`).
   - Sessions count in the week they started; only finished ones.
-  - Per exercise (by `exerciseId`): the week's best session of it (heaviest set, then
+  - Per workoutExercise (following `clonedFromId` back like prefill; not by `exerciseId`,
+    so A1's bench is compared with the last A1 bench only): the week's best session of it (heaviest set, then
     total reps/seconds) is compared with the best of the **last earlier week it was
     done** (not only the week right before; the card says "vs week of …" then).
     Heavier top set → `+2.5 kg`; same top set → total reps/seconds change; else `=`;
     never done before → `new`. Bodyweight: `null` counts as 0 added load.
+    Today-only exercises (`workoutExerciseId` null) are listed but not compared.
   - Body weight: that week's entry and its change vs the previous entry.
   - Photos: in the week they were **taken** (`takenAt`), not when they were added.
   - Runs: in the week of their `date`, with the week's total km.

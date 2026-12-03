@@ -4,7 +4,16 @@ import { backupShrinkage, createBackup, isBackupDue, markBackedUp } from '../bac
 import { createDb, type GymDb } from '../db/db';
 import { newId } from '../db/ids';
 import { jerusalemTime } from '../lib/week';
-import { addPhotos, deleteBodyWeight, deletePhoto, listBodyWeights, saveBodyWeight, weekOf } from './repo';
+import {
+  addPhotos,
+  deleteBodyWeight,
+  deletePhoto,
+  linkedSession,
+  listBodyWeights,
+  saveBodyWeight,
+  sessionFinishedOn,
+  weekOf,
+} from './repo';
 
 const NOW = jerusalemTime('2026-12-01', 18); // Tuesday
 
@@ -80,6 +89,61 @@ describe('photos', () => {
     const [id] = await addPhotos(db, [{ takenAt: NOW, blob: jpeg(1), thumb: jpeg(1) }], undefined, NOW);
     const row = await db.photos.get(id!);
     expect(row && 'sessionId' in row).toBe(false);
+  });
+
+  it('a photo can carry its own sessionId (a standalone photo linked to that day’s workout)', async () => {
+    const db = freshDb();
+    const [linked, alone] = await addPhotos(
+      db,
+      [
+        { takenAt: NOW, blob: jpeg(1), thumb: jpeg(1), sessionId: 's1' },
+        { takenAt: NOW, blob: jpeg(1), thumb: jpeg(1) },
+      ],
+      undefined,
+      NOW,
+    );
+    expect((await db.photos.get(linked!))?.sessionId).toBe('s1');
+    expect('sessionId' in (await db.photos.get(alone!))!).toBe(false);
+  });
+});
+
+describe('photo ↔ session link', () => {
+  async function seed(db: GymDb) {
+    await db.programs.bulkAdd([
+      { id: 'old', name: 'Block 1', kind: 'weights', active: false, createdAt: 0, archivedAt: 1 },
+      { id: 'abs', name: 'Abs', kind: 'abs', active: true, createdAt: 0 },
+    ]);
+    await db.workouts.bulkAdd([
+      { id: 'a1', programId: 'old', name: 'A1', order: 0, archived: true },
+      { id: 'core', programId: 'abs', name: 'Core', order: 0, archived: false },
+    ]);
+    const at = (date: string, hour: number) => jerusalemTime(date, hour);
+    await db.sessions.bulkAdd([
+      // Abs after lifting the same day: the photo is offered the weights session.
+      { id: 'lift', workoutId: 'a1', startedAt: at('2026-12-01', 17), finishedAt: at('2026-12-01', 18), note: '' },
+      { id: 'core1', workoutId: 'core', startedAt: at('2026-12-01', 18), finishedAt: at('2026-12-01', 18.5), note: '' },
+      // Started before midnight, finished after: counts on the day it finished.
+      { id: 'late', workoutId: 'core', startedAt: at('2026-11-29', 23), finishedAt: at('2026-11-30', 0.5), note: '' },
+      // Still open: never offered.
+      { id: 'open', workoutId: 'a1', startedAt: at('2026-12-02', 9), note: '' },
+    ]);
+  }
+
+  it('reads the workout name and kind, archived workouts included', async () => {
+    const db = freshDb();
+    await seed(db);
+    expect(await linkedSession(db, 'lift')).toMatchObject({ sessionId: 'lift', workoutName: 'A1', kind: 'weights' });
+    expect(await linkedSession(db, undefined)).toBeNull();
+    expect(await linkedSession(db, 'deleted')).toBeNull();
+  });
+
+  it('offers a session finished the same day, weights first', async () => {
+    const db = freshDb();
+    await seed(db);
+    expect((await sessionFinishedOn(db, '2026-12-01'))?.sessionId).toBe('lift');
+    expect((await sessionFinishedOn(db, '2026-11-30'))?.sessionId).toBe('late');
+    expect(await sessionFinishedOn(db, '2026-11-29')).toBeNull();
+    expect(await sessionFinishedOn(db, '2026-12-02')).toBeNull();
   });
 });
 
