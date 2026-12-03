@@ -8,7 +8,15 @@ import { useLive } from '../lib/useLive';
 import { useObjectUrl } from '../lib/useObjectUrl';
 import { daysBetween, isoDateOf } from '../lib/week';
 import { PhotoGrid } from './PhotoGrid';
-import { bodyWeightInWeek, deletePhoto, linkedSession, listPhotos, type LinkedSession } from './repo';
+import {
+  bodyWeightInWeek,
+  deletePhoto,
+  linkedSession,
+  linkPhoto,
+  listPhotos,
+  sessionsFinishedOn,
+  type LinkedSession,
+} from './repo';
 
 const KIND_NAMES: Record<WorkoutKind, string> = { weights: 'Weights', abs: 'Abs', stretches: 'Stretches' };
 
@@ -39,10 +47,15 @@ export function PhotoScreen({ photoId }: { photoId: Id }) {
     if (!photo) return null;
     const linked = await linkedSession(db, photo.sessionId);
     const kg = (await bodyWeightInWeek(db, isoDateOf(photo.takenAt)))?.kg;
+    // An unlinked photo can be linked to a Weights workout finished the same day.
+    const canLink = linked
+      ? []
+      : (await sessionsFinishedOn(db, isoDateOf(photo.takenAt))).filter((s) => s.kind === 'weights');
     return {
       photo,
       kg,
       from: linked ? { href: `#/${linked.kind}/session/${linked.sessionId}`, linked } : null,
+      canLink,
     };
   }, [photoId]);
   const url = useObjectUrl(data?.photo.blob);
@@ -88,6 +101,24 @@ export function PhotoScreen({ photoId }: { photoId: Id }) {
           </>
         )}
       </p>
+      {data.canLink.length > 0 && (
+        <div className="photo-link-actions">
+          {data.canLink.map((s) => (
+            <button
+              key={s.sessionId}
+              type="button"
+              className="button-plain button-block card"
+              onClick={() => act(linkPhoto(db, photo.id, s.sessionId))}
+            >
+              <span>
+                Link to <bdi>{s.workoutName}</bdi>
+                {data.canLink.length > 1 && ` · finished ${formatTime(s.finishedAt)}`}
+              </span>
+            </button>
+          ))}
+          <p className="section-footer">Weights workouts finished the day this photo was taken.</p>
+        </div>
+      )}
       <div className="session-actions">
         <button type="button" className="button-destructive" onClick={remove}>
           Delete

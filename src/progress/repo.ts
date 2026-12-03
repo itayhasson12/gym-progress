@@ -143,11 +143,11 @@ export async function linkedSession(db: GymDb, sessionId: Id | undefined): Promi
 const KIND_ORDER: WorkoutKind[] = ['weights', 'abs', 'stretches'];
 
 /**
- * The session a standalone photo taken on `date` can be linked to: one finished
- * that day (Asia/Jerusalem). Weights first, then Abs, then Stretches (progress
- * photos are usually taken after lifting); the latest one within a kind.
+ * Sessions finished on `date` (Asia/Jerusalem): Weights first, then Abs, then
+ * Stretches (progress photos are usually taken after lifting); the latest
+ * first within a kind.
  */
-export async function sessionFinishedOn(db: GymDb, date: IsoDate): Promise<LinkedSession | null> {
+export async function sessionsFinishedOn(db: GymDb, date: IsoDate): Promise<LinkedSession[]> {
   // A session closes at most 12h after it starts, so it started that day or the day before.
   const from = jerusalemTime(addDays(date, -1), 0);
   const to = jerusalemTime(addDays(date, 1), 0);
@@ -156,8 +156,26 @@ export async function sessionFinishedOn(db: GymDb, date: IsoDate): Promise<Linke
   const linked = (await Promise.all(sameDay.map((s) => linkedSession(db, s.id)))).filter(
     (l): l is LinkedSession => l !== null,
   );
-  linked.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || b.finishedAt - a.finishedAt);
-  return linked[0] ?? null;
+  return linked.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || b.finishedAt - a.finishedAt);
+}
+
+/** The session a standalone photo taken on `date` is offered when it's added. */
+export async function sessionFinishedOn(db: GymDb, date: IsoDate): Promise<LinkedSession | null> {
+  return (await sessionsFinishedOn(db, date))[0] ?? null;
+}
+
+/**
+ * Links a saved standalone photo to a finished session (asked for by the user,
+ * for photos added before linking was offered). Only the photo's `sessionId`
+ * changes; the session and its logs are untouched.
+ */
+export async function linkPhoto(db: GymDb, photoId: Id, sessionId: Id): Promise<void> {
+  await db.transaction('rw', [db.photos, db.sessions], async () => {
+    const session = await db.sessions.get(sessionId);
+    if (!session || session.finishedAt === undefined) throw new Error('That workout is no longer saved.');
+    const updated = await db.photos.update(photoId, { sessionId });
+    if (updated === 0) throw new Error("This photo doesn't exist anymore.");
+  });
 }
 
 export async function deletePhoto(db: GymDb, id: Id): Promise<void> {
