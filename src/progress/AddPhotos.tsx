@@ -3,10 +3,12 @@ import { act, Sheet } from '../components/ui';
 import { db } from '../db/db';
 import type { EpochMs, Id, IsoDate } from '../db/types';
 import { readPhotoDate } from '../lib/exif';
+import { formatDate } from '../lib/format';
 import { resizePhoto, type ResizedPhoto } from '../lib/image';
+import { useLive } from '../lib/useLive';
 import { useObjectUrl } from '../lib/useObjectUrl';
 import { isoDateOf, jerusalemTime } from '../lib/week';
-import { addPhotos } from './repo';
+import { addPhotos, sessionFinishedOn, type LinkedSession } from './repo';
 
 /**
  * A button that picks photos (library or camera, via the iOS file picker),
@@ -82,6 +84,22 @@ function AddPhotosSheet(props: { files: File[]; sessionId?: Id; onClose: () => v
   const working = items.some((it) => it.state === 'working');
   const datesOk = ready.every((it) => /^\d{4}-\d{2}-\d{2}$/.test(it.date) && it.date <= today);
 
+  // A standalone photo can be linked to a workout finished the day it was taken.
+  const [link, setLink] = useState(true);
+  const dateKey = props.sessionId
+    ? ''
+    : [...new Set(ready.map((it) => it.date).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))].sort().join(',');
+  const links = useLive(async () => {
+    const found = new Map<IsoDate, LinkedSession>();
+    for (const date of dateKey ? dateKey.split(',') : []) {
+      const session = await sessionFinishedOn(db, date);
+      if (session) found.set(date, session);
+    }
+    return found;
+  }, [dateKey]);
+  const offered = [...new Map([...(links?.values() ?? [])].map((l) => [l.sessionId, l])).values()];
+  const linkFor = (date: IsoDate) => (link ? links?.get(date)?.sessionId : undefined);
+
   const save = () =>
     act(async () => {
       setSaving(true);
@@ -93,6 +111,7 @@ function AddPhotosSheet(props: { files: File[]; sessionId?: Id; onClose: () => v
             takenAt: it.takenAt !== undefined && isoDateOf(it.takenAt) === it.date ? it.takenAt : jerusalemTime(it.date, 12),
             blob: it.photo!.blob,
             thumb: it.photo!.thumb,
+            ...(!props.sessionId && { sessionId: linkFor(it.date) }),
           })),
           props.sessionId,
         );
@@ -139,6 +158,19 @@ function AddPhotosSheet(props: { files: File[]; sessionId?: Id; onClose: () => v
           </li>
         ))}
       </ul>
+      {offered.length > 0 && (
+        <label className="check-row">
+          <input type="checkbox" checked={link} onChange={(e) => setLink(e.target.checked)} />
+          {offered.length > 1 ? (
+            'Link each photo to the workout finished that day'
+          ) : (
+            <span>
+              Link to {isoDateOf(offered[0]!.finishedAt) === today ? 'today’s' : `${formatDate(offered[0]!.finishedAt)}’s`}{' '}
+              <bdi>{offered[0]!.workoutName}</bdi>
+            </span>
+          )}
+        </label>
+      )}
       <p className="sheet-text">
         {working
           ? 'Preparing photos…'

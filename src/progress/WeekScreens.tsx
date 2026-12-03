@@ -60,11 +60,13 @@ export function weekSummaryLine(week: WeekSummary): string {
   return parts.join(' · ');
 }
 
-/** "+2.5 kg", "+3 reps", "−10s", "=", "new" */
+/** "+2.5 kg", "+3 reps", "−10s", "=", "new", "today only" */
 export function formatChange(change: ExerciseChange, measure: WeekExercise['measure']): string {
   switch (change.type) {
     case 'new':
       return 'new';
+    case 'todayOnly':
+      return 'today only';
     case 'same':
       return '=';
     case 'weight':
@@ -222,7 +224,7 @@ export function WeekScreen({ start }: { start: IsoDate }) {
         />
       ))}
       {week.exercises.length > 0 && (
-        <p className="section-footer">Each exercise's best session this week, compared with the last week it was done.</p>
+        <p className="section-footer">Each exercise's best session this week, compared with the last week it was done in the same workout. Today-only exercises aren't compared.</p>
       )}
 
       {week.runs.length > 0 && (
@@ -288,13 +290,13 @@ function ExerciseList(props: { title: string; weekStart: IsoDate; exercises: Wee
         {props.exercises.map((e) => {
           const since = 'since' in e.change && e.change.since !== previousWeek ? e.change.since : null;
           return (
-            <li key={e.exerciseId} className="list-row week-exercise">
+            <li key={e.key} className="list-row week-exercise">
               <div className="week-exercise-main">
                 <span className="slot-name" dir="auto">
                   {e.name}
                 </span>
-                <span className="slot-prev muted small" dir="ltr">
-                  {summarizeSets(e.sets, e.measure, e.bodyweight, e.unit)}
+                <span className="slot-prev muted small">
+                  <bdi>{e.workoutName}</bdi> · <span dir="ltr">{summarizeSets(e.sets, e.measure, e.bodyweight, e.unit)}</span>
                 </span>
               </div>
               <div className="week-exercise-change">

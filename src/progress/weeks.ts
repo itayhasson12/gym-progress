@@ -15,6 +15,7 @@ import type {
   SessionExercise,
   SetLog,
   WeightUnit,
+  WorkoutExercise,
   WorkoutKind,
 } from '../db/types';
 import { inUnit, roundForEntry } from '../lib/units';
@@ -27,9 +28,13 @@ export interface WeekSession {
   startedAt: EpochMs;
 }
 
-/** How an exercise went compared with the last earlier week it was done in. */
+/**
+ * How an exercise went compared with the last earlier week the same workout
+ * slot was done in. A today-only exercise has no slot and isn't compared.
+ */
 export type ExerciseChange =
   | { type: 'new' }
+  | { type: 'todayOnly' }
   | { type: 'same'; since: IsoDate }
   /** Heavier or lighter top set, in the exercise's current unit. */
   | { type: 'weight'; deltaWeight: number; unit: WeightUnit; since: IsoDate }
@@ -37,8 +42,15 @@ export type ExerciseChange =
   | { type: 'amount'; delta: number; since: IsoDate };
 
 export interface WeekExercise {
+  /**
+   * What is compared across weeks: the workout slot (the first of its
+   * "Start new program" copies), or `today:<exerciseId>` for today-only.
+   */
+  key: string;
   exerciseId: Id;
   name: string;
+  /** The workout of the session shown (e.g. A1). */
+  workoutName: string;
   kind: WorkoutKind;
   measure: Measure;
   bodyweight: boolean;
@@ -76,6 +88,8 @@ export interface WeeksInput {
   sessionExercises: SessionExercise[];
   setLogs: SetLog[];
   exercises: Exercise[];
+  /** Workout slots (archived ones too), to follow `clonedFromId`. */
+  workoutExercises?: WorkoutExercise[];
   bodyWeights: BodyWeight[];
   photos: Photo[];
   runs: Run[];
@@ -125,6 +139,23 @@ function changeOf(current: Performance, previous: Performance | undefined, unit:
 }
 
 /**
+ * The slot a session exercise is compared by: its template slot followed back
+ * through "Start new program" copies, so A1's bench in a new program still
+ * compares with A1's bench in the old one. Today-only exercises (no slot)
+ * aren't compared: `today:<exerciseId>`.
+ */
+function comparisonKey(se: SessionExercise, cloneSource: Map<Id, Id>): string {
+  if (!se.workoutExerciseId) return `today:${se.exerciseId}`;
+  let id = se.workoutExerciseId;
+  const seen = new Set<Id>([id]);
+  for (let next = cloneSource.get(id); next && !seen.has(next); next = cloneSource.get(id)) {
+    seen.add(next);
+    id = next;
+  }
+  return `slot:${id}`;
+}
+
+/**
  * Every week that has a finished session, a run, a body weight or a photo, newest
  * first. The current week is included once there's any data at all.
  */
@@ -138,8 +169,11 @@ export function buildWeeks(input: WeeksInput): WeekSummary[] {
     else setsBySe.set(set.sessionExerciseId, [set]);
   }
 
-  // Best performance per exercise per week.
-  const byExercise = new Map<Id, Map<IsoDate, Performance>>();
+  const cloneSource = new Map<Id, Id>();
+  for (const slot of input.workoutExercises ?? []) if (slot.clonedFromId) cloneSource.set(slot.id, slot.clonedFromId);
+
+  // Best performance per workout slot (same exercise in the same workout) per week.
+  const byKey = new Map<string, Map<IsoDate, Performance>>();
   for (const se of input.sessionExercises) {
     const session = sessions.get(se.sessionId);
     const sets = setsBySe.get(se.id);
@@ -153,8 +187,9 @@ export function buildWeeks(input: WeeksInput): WeekSummary[] {
       sets: [...sets].sort((a, b) => (a.side ?? '').localeCompare(b.side ?? '') || a.setIndex - b.setIndex),
       ...performanceOf(sets, measure, exercise?.weightUnit ?? 'kg'),
     };
-    let weeks = byExercise.get(se.exerciseId);
-    if (!weeks) byExercise.set(se.exerciseId, (weeks = new Map()));
+    const key = comparisonKey(se, cloneSource);
+    let weeks = byKey.get(key);
+    if (!weeks) byKey.set(key, (weeks = new Map()));
     const best = weeks.get(perf.week);
     if (!best || better(perf, best)) weeks.set(perf.week, perf);
   }
@@ -182,26 +217,32 @@ export function buildWeeks(input: WeeksInput): WeekSummary[] {
         });
 
       const weekExercises: WeekExercise[] = [];
-      for (const [exerciseId, perWeek] of byExercise) {
+      for (const [key, perWeek] of byKey) {
         const current = perWeek.get(start);
         if (!current) continue;
         const previousWeek = [...perWeek.keys()].filter((w) => w < start).sort().pop();
+        const exerciseId = current.se.exerciseId;
         const exercise = exercises.get(exerciseId);
+        const unit = exercise?.weightUnit ?? 'kg';
         weekExercises.push({
+          key,
           exerciseId,
           name: current.se.exerciseName,
+          workoutName: input.sessionInfo.get(current.se.sessionId)?.workoutName ?? 'Workout',
           kind: input.sessionInfo.get(current.se.sessionId)?.kind ?? 'weights',
           measure: exercise?.measure ?? 'reps',
           bodyweight: exercise?.bodyweight ?? false,
-          unit: exercise?.weightUnit ?? 'kg',
+          unit,
           sessionId: current.se.sessionId,
           sets: current.sets,
-          change: changeOf(current, previousWeek ? perWeek.get(previousWeek) : undefined, exercise?.weightUnit ?? 'kg'),
+          change: key.startsWith('today:')
+            ? { type: 'todayOnly' }
+            : changeOf(current, previousWeek ? perWeek.get(previousWeek) : undefined, unit),
         });
       }
       // In the order they were done.
       const orderKey = (e: WeekExercise) => {
-        const firstSe = byExercise.get(e.exerciseId)!.get(start)!;
+        const firstSe = byKey.get(e.key)!.get(start)!;
         return [firstSe.startedAt, firstSe.se.order] as const;
       };
       weekExercises.sort((a, b) => {
@@ -246,13 +287,14 @@ export function buildWeeks(input: WeeksInput): WeekSummary[] {
 
 /** Reads every finished session and its sets, body weights, photos and runs (the weekly view's and stats' input). */
 export async function readHistory(db: GymDb, now: EpochMs = Date.now()): Promise<WeeksInput> {
-  const [allSessions, workouts, programs, sessionExercises, setLogs, exercises, bodyWeights, photos, runs] = await Promise.all([
+  const [allSessions, workouts, programs, sessionExercises, setLogs, exercises, workoutExercises, bodyWeights, photos, runs] = await Promise.all([
     db.sessions.toArray(),
     db.workouts.toArray(),
     db.programs.toArray(),
     db.sessionExercises.toArray(),
     db.setLogs.toArray(),
     db.exercises.toArray(),
+    db.workoutExercises.toArray(),
     db.bodyWeights.toArray(),
     db.photos.toArray(),
     db.runs.toArray(),
@@ -273,6 +315,7 @@ export async function readHistory(db: GymDb, now: EpochMs = Date.now()): Promise
     sessionExercises: sessionExercises.filter((se) => finished.has(se.sessionId)),
     setLogs: setLogs.filter((s) => finished.has(s.sessionId)),
     exercises,
+    workoutExercises,
     bodyWeights,
     photos,
     runs,

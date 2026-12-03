@@ -350,6 +350,35 @@ describe('previous sets (placeholders)', () => {
     expect((await previousSets(db, { workoutExerciseId: lightSlot.id, exerciseId: bench.id }))?.sets[0]?.weight).toBe(50);
   });
 
+  it('prefills A1 bench and B1 bench independently in a real session', async () => {
+    const { program, workout: a1, bench, benchSlot } = await setup();
+    const b1 = await addWorkout(db, program.id, 'B1');
+    await addSlot(db, b1.id, bench.id, { targetSets: 3, repMin: 10, repMax: 12, note: '' });
+    const DAY = 24 * HOUR;
+    const benchPlaceholders = async (workoutId: string, at: number) => {
+      const session = await startSession(db, workoutId, at);
+      const ex = (await loadSessionView(db, session.id))!.exercises.find((e) => e.se.exerciseId === bench.id)!;
+      const result = [0, 1, 2].map((n) => {
+        const p = placeholderFor(ex.previous, n);
+        return p && [p.weight, p.reps];
+      });
+      await discardSession(db, session.id);
+      return result;
+    };
+
+    // B1 has no history of its own yet: falls back to A1's bench.
+    await doSession(a1, T, new Map([[bench.id, [{ weight: 80, reps: 5 }, { weight: 80, reps: 5 }, { weight: 80, reps: 4 }]]]));
+    expect(await benchPlaceholders(b1.id, T + DAY)).toEqual([[80, 5], [80, 5], [80, 4]]);
+
+    // Once B1 has its own, each workout prefills from its own last bench, whichever came last.
+    await doSession(b1, T + 2 * DAY, new Map([[bench.id, [{ weight: 50, reps: 12 }, { weight: 50, reps: 11 }, { weight: 50, reps: 10 }]]]));
+    expect(await benchPlaceholders(a1.id, T + 3 * DAY)).toEqual([[80, 5], [80, 5], [80, 4]]);
+    await doSession(a1, T + 7 * DAY, new Map([[bench.id, [{ weight: 82.5, reps: 5 }, { weight: 82.5, reps: 5 }, { weight: 82.5, reps: 5 }]]]));
+    expect(await benchPlaceholders(b1.id, T + 8 * DAY)).toEqual([[50, 12], [50, 11], [50, 10]]);
+    expect(await benchPlaceholders(a1.id, T + 8 * DAY)).toEqual([[82.5, 5], [82.5, 5], [82.5, 5]]);
+    expect((await previousSets(db, { workoutExerciseId: benchSlot.id, exerciseId: bench.id }))?.sets[0]?.weight).toBe(82.5);
+  });
+
   it('follows a slot across "Start new program", else falls back to the exercise anywhere', async () => {
     const { program, workout, bench, pullUp } = await setup();
     await doSession(workout, T, new Map([[bench.id, [{ weight: 80, reps: 5 }]], [pullUp.id, [{ weight: 10, reps: 6 }]]]));

@@ -3,7 +3,7 @@
 import { getLastBackupAt, noteDeletedSinceBackup } from '../backup/backup';
 import type { GymDb } from '../db/db';
 import { newId } from '../db/ids';
-import type { BodyWeight, EpochMs, Id, IsoDate, Photo } from '../db/types';
+import type { BodyWeight, EpochMs, Id, IsoDate, Photo, WorkoutKind } from '../db/types';
 import { addDays, isoDateOf, jerusalemTime, weekStartDate } from '../lib/week';
 
 export const MIN_KG = 20;
@@ -90,8 +90,11 @@ export interface NewPhoto {
   takenAt: EpochMs;
   blob: Blob;
   thumb: Blob;
+  /** The session this photo was taken after; overrides addPhotos' `sessionId`. */
+  sessionId?: Id;
 }
 
+/** `sessionId` links every photo to the workout they were added after. */
 export async function addPhotos(
   db: GymDb,
   photos: NewPhoto[],
@@ -101,13 +104,60 @@ export async function addPhotos(
   const rows: Photo[] = photos.map((p) => ({
     id: newId(),
     takenAt: p.takenAt,
-    ...(sessionId !== undefined && { sessionId }),
+    ...((p.sessionId ?? sessionId) !== undefined && { sessionId: p.sessionId ?? sessionId }),
     blob: p.blob,
     thumb: p.thumb,
     enteredAt: now,
   }));
   await db.photos.bulkAdd(rows);
   return rows.map((r) => r.id);
+}
+
+/** A finished session a photo is (or can be) linked to, e.g. "After A1 · Weights". */
+export interface LinkedSession {
+  sessionId: Id;
+  workoutName: string;
+  kind: WorkoutKind;
+  finishedAt: EpochMs;
+}
+
+/**
+ * The finished session behind `sessionId`, through session → workout → program
+ * (archived workouts and programs included). Null when there's none (a
+ * standalone photo, or a session that was deleted since).
+ */
+export async function linkedSession(db: GymDb, sessionId: Id | undefined): Promise<LinkedSession | null> {
+  if (!sessionId) return null;
+  const session = await db.sessions.get(sessionId);
+  if (!session || session.finishedAt === undefined) return null;
+  const workout = await db.workouts.get(session.workoutId);
+  const program = workout && (await db.programs.get(workout.programId));
+  return {
+    sessionId,
+    workoutName: workout?.name ?? 'Workout',
+    kind: program?.kind ?? 'weights',
+    finishedAt: session.finishedAt,
+  };
+}
+
+const KIND_ORDER: WorkoutKind[] = ['weights', 'abs', 'stretches'];
+
+/**
+ * The session a standalone photo taken on `date` can be linked to: one finished
+ * that day (Asia/Jerusalem). Weights first, then Abs, then Stretches (progress
+ * photos are usually taken after lifting); the latest one within a kind.
+ */
+export async function sessionFinishedOn(db: GymDb, date: IsoDate): Promise<LinkedSession | null> {
+  // A session closes at most 12h after it starts, so it started that day or the day before.
+  const from = jerusalemTime(addDays(date, -1), 0);
+  const to = jerusalemTime(addDays(date, 1), 0);
+  const sessions = await db.sessions.where('startedAt').between(from, to, true, false).toArray();
+  const sameDay = sessions.filter((s) => s.finishedAt !== undefined && isoDateOf(s.finishedAt) === date);
+  const linked = (await Promise.all(sameDay.map((s) => linkedSession(db, s.id)))).filter(
+    (l): l is LinkedSession => l !== null,
+  );
+  linked.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || b.finishedAt - a.finishedAt);
+  return linked[0] ?? null;
 }
 
 export async function deletePhoto(db: GymDb, id: Id): Promise<void> {
